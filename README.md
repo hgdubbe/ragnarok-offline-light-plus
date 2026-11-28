@@ -11,15 +11,20 @@ The emitter catalog was expanded by surveying all 1,055 RSW world files in the i
 brazier, street lamp, fireplace, chandelier and window meshes, and selected map
 effects. Fixtures follow the rendered mesh positions. Indoor windows, including
 verified window regions on terrain wall textures, pick up daylight. Terrain
-walls participate in local-light shadow maps. Candles and modeled fire fixtures have animated flame geometry. Windows have bright pane surfaces, and ceiling fallback lights have a visible fixture. These bodies are depth tested. Where no nearby source reaches the room, a low-intensity ceiling
+walls participate in local-light shadow maps. Candles and modeled fire fixtures
+have animated flame geometry. Fixtures have soft, depth-tested halos. Window panes
+brighten in daylight and cast faint shafts toward the room. Where no nearby
+source reaches the room, a ceiling fixture with a bright diffuser and warm
 emitter is placed above the center of the connected walkable floor around the
-player. Outdoor terrain on cutaway interior maps is excluded. The eight closest
+player. Unmodeled overhead map lights above indoor floors get a diffuser and
+halo at their location. Outdoor terrain on cutaway interior maps is excluded. The eight closest
 relevant sources share the shadow budget.
 
 Supported fire, ice, lightning, holy and arcane skills light the scene when
 their client effects play. Recognized persistent areas including Firewall,
-Fire Pillar and Sanctuary emit light until their server units disappear.
-Lightning Bolt and Thunder Storm use a bright blue-white flash. Generic
+Fire Pillar, Ice Wall and Sanctuary emit light until their server units disappear.
+Electrical skills draw sparks from the ground toward the caster during charge,
+then send sparks outward from the blue-white impact flash. Generic
 particle emitters with unidentified payloads and non-emissive effects such as
 smoke or water do not automatically create light.
 

@@ -230,9 +230,22 @@ export function mapSources(map) {
         if (kind === 'window' || kind === 'fireplace') anchor = towardFloor(anchor, map.altitude);
         if (anchor) fixtures.push({ ...profile, kind, world:anchor, visualOrigin:world, axis });
     }
+    const interior = map.indoors && indoorFloor(map);
     const authored = (map.lights ?? []).flatMap(({ world, rgb, radius }) => {
         if (!world?.every(Number.isFinite) || !rgb?.every(Number.isFinite) || !(radius > 0) || !rgb.some(v => v > 0)) return [];
-        return [{ world, color:rgb, radius:Math.max(1.5,Math.min(44,radius)), power:2.8, flicker:.08 }];
+        const source = { world, color:rgb, radius:Math.max(1.5,Math.min(44,radius)), power:2.8, flicker:.08 };
+        const [x,y,z] = world;
+        const cx = Math.floor(x), cz = Math.floor(z);
+        if (!interior || !isFloor(map.altitude,cx,cz) || !interior(cx,cz)) return [source];
+        const floor = -map.altitude.cellHeight(cx,cz);
+        const height = floor-y;
+        const hasFixture = fixtures.some(lamp => Math.hypot(lamp.world[0]-x,lamp.world[2]-z) < 1.5 &&
+            Math.abs(lamp.world[1]-y)<3);
+        if (height >= 3.4 && height <= 8.5 && !hasFixture) {
+            source.visualKind = 'ceiling';
+            source.visualOrigin = [x,Math.max(y,floor-5),z];
+        }
+        return [source];
     });
     const distance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
     const effects = (map.flameEffects ?? []).flatMap(({ id, world }) => {

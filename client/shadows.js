@@ -1,7 +1,7 @@
 import SceneCopy from './scene-copy.js';
 import { invert } from './matrix.js';
 import { mapSources, roomCeiling, roomReaches, indoorFloor } from './emitters.js';
-import { createFixtureRenderer, visibleFixture } from './fixtures.js';
+import { createFixtureRenderer, fixtureAtmosphere, visibleFixture } from './fixtures.js';
 
 const SUN_SIZE = 4096;
 const SUN_EXTENT = 48;
@@ -369,13 +369,17 @@ export function createLighting() {
                 const slot = cubes.findIndex(cube => cube.lamp === lamp && cube.face === 6);
                 lights.push({ ...lamp, power:lamp.power*powerScale(lamp), slot });
             }
-            bodyInstances = nearby.flatMap(lamp => {
-                const body = visibleFixture(lamp,Math.min(1,powerScale(lamp)*2.15));
-                return body ? [body] : [];
-            }).slice(0,MAX_VISIBLE_FIXTURES);
+            const atmosphere = [], bodies = [];
+            for (const lamp of nearby.slice(0,MAX_VISIBLE_FIXTURES)) {
+                const brightness = Math.min(1,powerScale(lamp)*2.15);
+                atmosphere.push(...fixtureAtmosphere(lamp,brightness,daylight));
+                const body = visibleFixture(lamp,brightness);
+                if (body) bodies.push(body);
+            }
+            bodyInstances = atmosphere.concat(bodies);
         },
-        drawFixtures(ctx) {
-            fixtureRenderer.draw(ctx,bodyInstances,(ctx.tick-(start ?? ctx.tick))*.001);
+        drawFixtures(ctx, sparks = []) {
+            fixtureRenderer.draw(ctx,bodyInstances.concat(sparks),(ctx.tick-(start ?? ctx.tick))*.001);
         },
         apply(ctx) {
             if (!sun && !lights.length) return;

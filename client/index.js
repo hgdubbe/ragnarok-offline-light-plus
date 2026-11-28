@@ -1,5 +1,6 @@
 import { createLighting } from './shadows.js';
 import { zoneLight } from './emitters.js';
+import { appendSparks } from './electricity.js';
 
 const EFFECT_EVENT = 'ragnarok-living-light:skill-effect';
 const FIRE = new Set([
@@ -80,13 +81,19 @@ export default function init(options, api) {
     api.cleanup(() => { delete globalThis.roLivingLightTerrain; });
     const pulses = [];
     const zones = new Map();
+    const charges = new Map();
+    let outdoors = false;
+    let pendingSelf;
+    const clearEffects = () => {
+        pulses.length = 0;
+        zones.clear();
+        charges.clear();
+        pendingSelf = undefined;
+    };
     if (lamps) {
         globalThis.roLivingLightFixtures = fixtures => lighting.setFixtures(fixtures);
         api.cleanup(() => { delete globalThis.roLivingLightFixtures; });
     }
-    let outdoors = false;
-    let pendingSelf;
-
     const enqueue = (skill, position, tick, target) => {
         const world = worldPosition(position, ELECTRIC.has(skill) ? 2.5 : 1.1);
         if (!world || !skillLight(skill, 0)) return;
@@ -100,7 +107,26 @@ export default function init(options, api) {
 
     const onEffect = ({ detail }) => {
         if (!lighting.ready) return;
-        const { skill, position, tick, target, effect, phase } = detail ?? {};
+        const { skill, position, tick, target, effect, phase, duration } = detail ?? {};
+        if (phase === 'cast-cancel') {
+            charges.delete(target);
+            return;
+        }
+        if (phase === 'cast-release') {
+            if (ELECTRIC.has(skill) && Number.isFinite(tick)) {
+                const charge = charges.get(target);
+                if (charge) charge.duration = Math.min(charge.duration,tick-charge.tick);
+            }
+            return;
+        }
+        if (phase === 'cast') {
+            const world = worldPosition(position);
+            if (world && ELECTRIC.has(skill) && Number.isFinite(tick) && Number.isFinite(duration) && duration > 0) {
+                if (charges.size >= 24 && !charges.has(target)) charges.delete(charges.keys().next().value);
+                charges.set(target, { world, tick, duration });
+            }
+            return;
+        }
         if (phase === 'zone-off') {
             zones.delete(target);
             return;
@@ -123,7 +149,7 @@ export default function init(options, api) {
         api.on('combat:damage', ({ own, skill }) => {
             if (own && skill > 0 && !globalThis.roLivingLightSkillBridge) pendingSelf = skill;
         });
-        api.on('map:leave', () => { pulses.length = 0; zones.clear(); pendingSelf = undefined; });
+        api.on('map:leave', clearEffects);
         api.cleanup(() => {
             globalThis.removeEventListener(EFFECT_EVENT, onEffect);
             delete globalThis.roLivingLightSkillActive;
@@ -135,9 +161,7 @@ export default function init(options, api) {
         init(gl, map) {
             const indoors = map.indoors || /(?:dun|cave|sewer|prison|abbey|^in_|_in\d*$|^prt_cas$|^new_\d+-2$)/i.test(map.name ?? '');
             outdoors = !indoors;
-            pulses.length = 0;
-            zones.clear();
-            pendingSelf = undefined;
+            clearEffects();
             originalDirection = animatedDirection = lastMinute = undefined;
             lighting.init(gl, { ...map, indoors }, lamps, !realtime);
             if (realtime && lighting.ready) {
@@ -165,6 +189,14 @@ export default function init(options, api) {
                 if (pendingSelf) enqueue(pendingSelf, ctx.player, ctx.tick);
                 pendingSelf = undefined;
                 const active = [];
+                for (const [target, charge] of charges) {
+                    const age = ctx.tick-charge.tick;
+                    if (age >= charge.duration) charges.delete(target);
+                    else if (age >= 0) active.push({
+                        world: [charge.world[0], charge.world[1]-1, charge.world[2]],
+                        color: [.37,.68,1], radius: 4.5, power: skills*(.24+.64*age/charge.duration),
+                    });
+                }
                 for (let i = pulses.length - 1; i >= 0; i--) {
                     const pulse = pulses[i];
                     const age = ctx.tick - pulse.tick;
@@ -185,16 +217,24 @@ export default function init(options, api) {
             } else if (stage === 'models') {
                 lighting.apply(ctx);
             } else if (stage === 'end') {
-                lighting.drawFixtures(ctx);
+                const sparks = [];
+                const near = world => ctx.player && Math.hypot(world[0]-ctx.player[0],world[2]-ctx.player[1]) < 28;
+                for (const [target, charge] of charges) {
+                    if (near(charge.world)) appendSparks(sparks,charge.world,ctx.tick-charge.tick,charge.duration,true,skills,target);
+                }
+                for (const {skill, world, tick, target} of pulses) {
+                    if (ELECTRIC.has(skill) && near(world)) {
+                        appendSparks(sparks,[world[0],world[1]+1.9,world[2]],ctx.tick-tick,510,false,skills,target ?? skill);
+                    }
+                }
+                lighting.drawFixtures(ctx,sparks);
             }
         },
         free(gl) {
             delete globalThis.roLivingLightTerrain;
             lighting.free(gl);
             outdoors = false;
-            pulses.length = 0;
-            zones.clear();
-            pendingSelf = undefined;
+            clearEffects();
         },
     });
 

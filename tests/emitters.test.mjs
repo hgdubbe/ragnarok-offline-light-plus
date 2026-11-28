@@ -23,6 +23,24 @@ test('an empty enclosed room gets a ceiling emitter centered over floor', () => 
     assert.deepEqual(roomCeiling(altitude,[5,6,2]).world, [7.5,-6.5,8.5]);
 });
 
+test('only unmodeled overhead map lights above indoor floor get ceiling bodies', () => {
+    const lights = [
+        {world:[3.5,-6,3.5],rgb:[.7,.8,1],radius:12},
+        {world:[3.5,-1,4.5],rgb:[1,.8,.7],radius:5},
+        {world:[1.5,-6,3.5],rgb:[1,.8,.7],radius:12},
+    ];
+    const altitude = {TYPE:{WALKABLE:2,WATER:4},width:()=>10,height:()=>10,cellType:()=>2,cellHeight:()=>0};
+    const map = {indoors:true, lights, altitude, width:5, cellTexture:new Int16Array(25),
+        textureNames:['wood.bmp','grass_01.bmp']};
+    map.cellTexture[5]=1;
+    const sources = mapSources(map);
+    assert.deepEqual(sources.map(source=>source.visualKind),['ceiling',undefined,undefined]);
+    assert.deepEqual(sources[0].visualOrigin,[3.5,-5,3.5]);
+    assert.deepEqual(sources[0].world,lights[0].world);
+    const modeled = mapSources({...map, fixtures:[{kind:'chandelier',world:[3.5,-4,3.5]}]});
+    assert.equal(modeled.filter(source=>source.visualKind).length,0);
+});
+
 test('a Firewall zone uses a warm sustained profile and nonluminous effects have no profile', () => {
     const fire = zoneLight(25);
     assert.ok(fire.color[0]>fire.color[2]);

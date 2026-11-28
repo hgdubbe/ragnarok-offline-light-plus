@@ -1,6 +1,6 @@
 {
   "name": "living-light",
-  "version": "0.4.1",
+  "version": "0.5.2",
   "author": "Local",
   "description": "Real-time daylight, visible fixtures, and light from spell effects.",
   "default": "off",

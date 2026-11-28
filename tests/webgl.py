@@ -46,12 +46,20 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         assert samples["firewall"][0] > samples["firewall"][2] + 15
         assert samples["firewall"] == samples["firewallSteady"]
         assert samples["firewallGone"] == samples["before"]
+        assert samples["iceWall"][2] > samples["iceWall"][0] + 15
+        assert samples["iceWallGone"] == samples["before"]
         assert samples["ceiling"][0] > 125
         assert samples["window"][2] > samples["window"][0] + 10
         assert samples["bodyError"] == 0
         assert samples["candleFlame"][0] > 160
         assert samples["candleOccluded"][0] < 30
         assert min(samples["windowPane"]) > 155
+        assert min(samples["ceilingCore"]) > 230
+        assert samples["halo"][0] > samples["haloEdge"][0] + 15
+        assert max(samples["haloOccluded"]) < 30
+        assert samples["shaftCore"][2] > samples["shaftEdge"][2] + 12
+        assert max(samples["shaftOccluded"]) < 30
+        assert samples["sparkCore"][2] > 180
         if len(sys.argv) > 1:
             bundle = Path(sys.argv[1]).read_text(encoding="utf-8")
             pairs = []

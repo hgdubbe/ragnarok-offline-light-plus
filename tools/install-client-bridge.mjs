@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { fixtureModels, fixtureAnchors, windowPanes, groundWindowAnchors, mapEmitterIds } from '../client/emitters.js';
 
-const marker = '/* Living Light client bridge 0.4 */';
+const marker = '/* Living Light client bridge 0.5 */';
 
 function replaceOnce(source, anchor, replacement) {
     const index = source.indexOf(anchor);
@@ -40,8 +40,23 @@ export function patchSkillAndMap(source) {
             'EntityManager.get(SkillEffect[a].successEffectId ? Ge : el)?.position', 'tl ?? Renderer.tick'));
     const release = 'static spamSkillRelease(a,Ge,tl,el){';
     source = replaceOnce(source, release, release +
+        `if (globalThis.roLivingLightSkillActive) dispatchEvent(new CustomEvent("ragnarok-living-light:skill-effect", {
+            detail: {phase:"cast-release", skill:a, target:el, tick:tl ?? Renderer.tick}
+        }));` +
         deliver('a === 15 && SkillEffect[a]?.releaseEffectId',
             'EntityManager.get(el)?.position', 'tl ?? Renderer.tick'));
+    const cast = 'function onEntityCastSkill(a){const Ge=EntityManager.get(a.AID);const tl=EntityManager.get(a.targetID);if(!Ge)return;';
+    source = replaceOnce(source, cast, cast + `
+        if (globalThis.roLivingLightSkillActive && a.delayTime > 0) dispatchEvent(new CustomEvent("ragnarok-living-light:skill-effect", {
+            detail: {phase:"cast", skill:a.SKID, target:a.AID, position:Array.from(Ge.position), tick:Renderer.tick, duration:a.delayTime}
+        }));
+    `);
+    const cancel = 'function onEntityCastCancel(a){const Ge=EntityManager.get(a.AID);if(Ge){';
+    source = replaceOnce(source, cancel, cancel + `
+        if (globalThis.roLivingLightSkillActive) dispatchEvent(new CustomEvent("ragnarok-living-light:skill-effect", {
+            detail: {phase:"cast-cancel", target:a.AID}
+        }));
+    `);
     source = replaceOnce(source, beforeMap, beforeMap + `
         indoors: DB.isIndoor(this.currentMap),
         terrainFixtures: a.livingLightWindows,
