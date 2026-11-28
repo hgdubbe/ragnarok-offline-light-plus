@@ -1,6 +1,9 @@
+import { additionalFixtures } from './fixture-catalog.js';
+
 // Asset paths were checked against map placements in the installed client.
 // The worker calculates anchors from the same transformed vertices it draws.
 export const fixtureModels = Object.freeze({
+    ...additionalFixtures,
     '페이욘/양초.rsm': 'candle',
     '흑마법사방/마법방_촛대1.rsm': 'candle',
     '글래스트/글래스트_촛대1.rsm': 'candle',
@@ -69,7 +72,7 @@ export function fixtureAnchors(file, kind, count, meshes) {
             }
         }
         if (!Number.isFinite(top) || bottom - top < .015) continue;
-        const ratio = kind === 'fireplace' ? .78 : kind === 'window' ? .5 : kind === 'chandelier' ? .84 : kind === 'lamp' ? .16 : 0;
+        const ratio = kind === 'fireplace' ? .78 : kind === 'window' ? .5 : kind === 'chandelier' ? .84 : kind === 'lamp' ? .16 : kind === 'lightstrip' ? .5 : 0;
         const height = top + (bottom - top) * ratio;
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
         let closest = Infinity;
@@ -83,7 +86,18 @@ export function fixtureAnchors(file, kind, count, meshes) {
             minX = Math.min(minX, mesh[v]); maxX = Math.max(maxX, mesh[v]);
             minZ = Math.min(minZ, mesh[v + 2]); maxZ = Math.max(maxZ, mesh[v + 2]);
         }
-        result.push({ file, kind, world: [(minX + maxX) / 2, height, (minZ + maxZ) / 2] });
+        const world = [(minX+maxX)/2,height,(minZ+maxZ)/2];
+        const axis = maxX-minX >= maxZ-minZ ? 0 : 1;
+        if (kind === 'lightstrip') {
+            const spread = axis === 0 ? maxX-minX : maxZ-minZ;
+            const count = Math.min(5,Math.max(1,Math.ceil(spread/2.2)));
+            for (let light=0;light<count;light++) {
+                const point = [...world];
+                point[axis*2] += spread*((light+.5)/count-.5);
+                result.push({file,kind,world:point});
+            }
+        } else if (kind === 'window') result.push({file,kind,world,axis});
+        else result.push({file,kind,world});
     }
     return result;
 }
@@ -125,7 +139,8 @@ export function groundWindowAnchors(ground, panes, decode) {
             const b = ((vc-va)*(u-uc)+(ua-uc)*(v-vc))/det;
             const c = 1-a-b;
             if (Math.min(a,b,c) < -1e-5) continue;
-            result.push({kind:'window', world:points[ia-1].map((value,j) => value*a+points[ib-1][j]*b+points[ic-1][j]*c)});
+            result.push({kind:'window', axis:points[0][2]===points[1][2] ? 0 : 1,
+                world:points[ia-1].map((value,j) => value*a+points[ib-1][j]*b+points[ic-1][j]*c)});
             break;
         }
     }
@@ -150,18 +165,39 @@ const fixtureLight = {
     brazier:    { color:[1,.46,.14], radius:13, power:4.1, rise:.42, clearance:.48, flicker:.16 },
     fireplace:  { color:[1,.43,.14], radius:11, power:3.5, rise:.10, clearance:.45, flicker:.13 },
     lamp:       { color:[1,.80,.51], radius:12, power:3.2, rise:0, clearance:.7, flicker:.025 },
+    bonfire:    { color:[1,.48,.15], radius:14, power:4.1, rise:.48, clearance:.50, flicker:.19 },
+    crystal:    { color:[.42,.75,1], radius:7, power:1.75, rise:.04, clearance:.35, flicker:.035 },
+    lightstrip: { color:[.66,.83,1], radius:6, power:1.4, rise:.01, clearance:.20, flicker:.015, shadows:false },
     chandelier: { color:[1,.70,.37], radius:14, power:3.3, rise:.13, clearance:.6, flicker:.06 },
     window:     { color:[.71,.84,1], radius:13, power:2.5, rise:0, clearance:.30, flicker:0 },
 };
-const mapEffectColors = {
-    47: [1,.58,.22], 324: [.54,.89,.41], 690: [1,.26,.13], 691: [.42,1,.34], 696: [.77,.34,1],
+// IDs from the release EffectConst table, cross-checked against RSW placements.
+const torchEffects = { 47:[1,.58,.22],690:[1,.26,.13],691:[.42,1,.34],696:[.77,.34,1] };
+const mapEffectProfiles = {
+    45:  [.68,.95,.28,3,.38],    // fireflies
+    94:  [.43,.62,1,6,1.05],    // electrical crystals in arena maps
+    231: [.56,.74,1,9,1.2], 247:[.69,.84,1,9,1.2], 259:[.59,.73,1,9,1.2], 260:[.48,.68,1,9,1.2],
+    307: [.65,.91,.33,5,.64],322:[.53,.83,.45,5,.64],323:[.53,.87,.65,5,.64],324:[.54,.89,.41,5,.70],
+    358: [.53,.73,.92,4,.47],    // spectral glow
+    561: [.40,.68,1,11,1.55],562:[.51,.71,1,11,1.55],
+    650: [.40,.69,1,8,1.08],651:[.47,.82,1,8,1.08],681:[.72,.58,1,7,.85],
+    687: [.68,.52,1,8,1.08],688:[.75,.60,1,8,1.08],
+    693: [.58,.83,.76,5,.64],694:[.51,.78,1,5,.64],695:[.70,.68,1,5,.64],
+    700: [.66,.65,1,7,.85],701:[.55,.81,.88,5,.62],702:[.65,.82,1,5,.62],703:[.76,.88,1,6,.74],
+    710: [.44,.89,.37,5,.66],712:[.42,.93,.48,5,.72],
+    713: [1,.81,.34,3,.36],714:[1,.81,.34,3,.36],946:[1,.83,.46,3,.36],
+    1025:[.72,.60,1,9,1.04],
 };
+export const mapEmitterIds = Object.keys({...torchEffects,...mapEffectProfiles}).map(Number);
 const zoneProfiles = {
     25: { color:[1,.41,.14], radius:8, power:2.3, lift:.8 },       // Firewall
     74: { color:[.39,.73,1], radius:6, power:1.1, lift:1.1 },    // Ice Wall
     138: { color:[1,.46,.15], radius:9, power:2.1, lift:1.1 },   // Fire Pillar
     318: { color:[1,.82,.42], radius:8, power:1.7, lift:1.1 },   // Magnus Exorcismus
     319: { color:[.65,1,.55], radius:7, power:1.2, lift:1 },      // Sanctuary
+    728: { color:[1,.29,.12], radius:8, power:1.8, lift:1 },     // Hell Inferno
+    920: { color:[1,.46,.15], radius:6, power:1.7, lift:.55 },    // Fire Walk
+    926: { color:[.47,.73,1], radius:6, power:1.55, lift:.55 },   // Electric Walk
 };
 export const zoneLight = effect => zoneProfiles[effect] ?? null;
 
@@ -187,12 +223,12 @@ function towardFloor(world, altitude) {
 
 export function mapSources(map) {
     const fixtures = [];
-    for (const { kind, world } of map.fixtures ?? []) {
+    for (const { kind, world, axis } of map.fixtures ?? []) {
         const profile = fixtureLight[kind];
         if (!profile || !world?.every(Number.isFinite) || (kind === 'window' && !map.indoors)) continue;
         let anchor = [world[0], world[1] - profile.rise, world[2]];
         if (kind === 'window' || kind === 'fireplace') anchor = towardFloor(anchor, map.altitude);
-        if (anchor) fixtures.push({ ...profile, kind, world:anchor });
+        if (anchor) fixtures.push({ ...profile, kind, world:anchor, visualOrigin:world, axis });
     }
     const authored = (map.lights ?? []).flatMap(({ world, rgb, radius }) => {
         if (!world?.every(Number.isFinite) || !rgb?.every(Number.isFinite) || !(radius > 0) || !rgb.some(v => v > 0)) return [];
@@ -200,18 +236,23 @@ export function mapSources(map) {
     });
     const distance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
     const effects = (map.flameEffects ?? []).flatMap(({ id, world }) => {
-        const color = mapEffectColors[id];
-        if (!color || !world?.every(Number.isFinite)) return [];
-        const existing = fixtures.find(lamp => distance(world,lamp.world) < 1.6);
-        if (existing) {
-            if (id !== 47) existing.color = color;
-            return [];
+        if (!world?.every(Number.isFinite)) return [];
+        const torch = torchEffects[id];
+        if (torch) {
+            const existing = fixtures.find(lamp => distance(world,lamp.world) < 1.6 && lamp.flicker > .07);
+            if (existing) {
+                if (id !== 47) existing.color = torch;
+                return [];
+            }
+            return [{ kind:'flame', world, color:torch, radius:9, power:3.0, flicker:.14, clearance:.3, nativeVisual:true }];
         }
-        return [{ kind:'flame', world, color, radius:id === 324 ? 5 : 9, power:3, flicker:.14, clearance:.3 }];
+        const profile = mapEffectProfiles[id];
+        if (!profile) return [];
+        return [{ world, color:profile.slice(0,3), radius:profile[3], power:profile[4], flicker:.14, shadows:false }];
     });
     return [...fixtures, ...effects, ...authored.filter(lamp =>
         !fixtures.some(fixture => distance(fixture.world,lamp.world) < 1.6) &&
-        !effects.some(effect => distance(effect.world,lamp.world) < 1.6))];
+        !effects.some(effect => effect.kind === 'flame' && distance(effect.world,lamp.world) < 1.6))];
 }
 
 // A lamp across a solid wall does not count as a source for this room.

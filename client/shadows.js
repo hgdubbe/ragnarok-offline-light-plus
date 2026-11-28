@@ -1,6 +1,7 @@
 import SceneCopy from './scene-copy.js';
 import { invert } from './matrix.js';
 import { mapSources, roomCeiling, roomReaches } from './emitters.js';
+import { createFixtureRenderer, visibleFixture } from './fixtures.js';
 
 const SUN_SIZE = 4096;
 const SUN_EXTENT = 48;
@@ -8,6 +9,7 @@ const POINT_SIZE = 256;
 const POINT_NEAR = .12;
 const SHADOWED_LAMPS = 8;
 const MAX_FLASHES = 6;
+const MAX_VISIBLE_FIXTURES = 112;
 const MAX_LIGHTS = SHADOWED_LAMPS + MAX_FLASHES;
 const POINT_SAMPLERS = Array.from({ length: SHADOWED_LAMPS }, (_, i) => `uPoint${i}`);
 
@@ -232,6 +234,8 @@ export function createLighting() {
     let framebuffer, caster, program, quad, sunDepth, dummyDepth, cubeFallback, rawDepthSampler;
     let sun, sunSize, sunStrength, lights = [];
     const cubes = [];
+    const fixtureRenderer = createFixtureRenderer();
+    let bodyInstances = [];
     const noEmitter = [0,0,0,0];
 
     function drawDepth(ctx, texture, attachment, size, matrix, source) {
@@ -289,7 +293,7 @@ export function createLighting() {
                 }
                 if (!coveredRoom && ceiling) nearby.unshift(ceiling);
             }
-            const shadowed = nearby.slice(0, SHADOWED_LAMPS);
+            const shadowed = nearby.filter(lamp => lamp.shadows !== false).slice(0, SHADOWED_LAMPS);
             const direction = light?.direction;
             const canShadow = strength > 0 && center && direction?.every(Number.isFinite) && direction[1] < -.05;
             if (!canShadow) sun = null;
@@ -347,14 +351,30 @@ export function createLighting() {
             const influence = flash => center ? flash.power / (1 + distance(flash) / flash.radius) : flash.power;
             lights = flashes.sort((a, b) => influence(b) - influence(a)).slice(0, MAX_FLASHES)
                 .map(flash => ({ ...flash, slot: -1 }));
-            for (const lamp of shadowed) {
-                const phase = lamp.world[0] * 4.3 + lamp.world[2] * 3.1;
-                const pulse = 1 + lamp.flicker * (.65 * Math.sin(tick * .0037 + phase) + .35 * Math.sin(tick * .0079 + phase));
-                const daylightScale = lamp.kind === 'window' ? .07 + .93 * daylight
-                    : !map.indoors && lamp.kind === 'lamp' ? 1 - .72 * daylight : 1;
-                const slot = cubes.findIndex(cube => cube.lamp === lamp && cube.face === 6);
-                lights.push({ ...lamp, power: lamp.power * lampStrength * pulse * daylightScale, slot });
+            const powerScale = lamp => {
+                const phase = lamp.world[0]*4.3+lamp.world[2]*3.1;
+                const pulse = 1+lamp.flicker*(.65*Math.sin(tick*.0037+phase)+.35*Math.sin(tick*.0079+phase));
+                const daytime = lamp.kind === 'window' ? .07+.93*daylight
+                    : !map.indoors && lamp.kind === 'lamp' ? 1-.72*daylight : 1;
+                return lampStrength*pulse*daytime;
+            };
+            const accentBudget = MAX_FLASHES-lights.length;
+            if (accentBudget) {
+                const accents = nearby.filter(lamp => lamp.shadows === false && distance(lamp) < lamp.radius+8)
+                    .slice(0,accentBudget);
+                for (const lamp of accents) lights.push({ ...lamp, power:lamp.power*powerScale(lamp), slot:-1 });
             }
+            for (const lamp of shadowed) {
+                const slot = cubes.findIndex(cube => cube.lamp === lamp && cube.face === 6);
+                lights.push({ ...lamp, power:lamp.power*powerScale(lamp), slot });
+            }
+            bodyInstances = nearby.flatMap(lamp => {
+                const body = visibleFixture(lamp,Math.min(1,powerScale(lamp)*2.15));
+                return body ? [body] : [];
+            }).slice(0,MAX_VISIBLE_FIXTURES);
+        },
+        drawFixtures(ctx) {
+            fixtureRenderer.draw(ctx,bodyInstances,(ctx.tick-(start ?? ctx.tick))*.001);
         },
         apply(ctx) {
             if (!sun && !lights.length) return;
@@ -434,6 +454,8 @@ export function createLighting() {
             gl.uniformMatrix4fv(uniform.uLLMatrix, false, sun.matrix);
         },
         free(gl) {
+            fixtureRenderer.free(gl);
+            bodyInstances = [];
             if (rawDepthSampler) {
                 gl.bindSampler(14, null);
                 gl.deleteSampler(rawDepthSampler);

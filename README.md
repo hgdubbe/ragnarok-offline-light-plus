@@ -7,18 +7,20 @@ original baked lighting** to restore the original lightmap. In that mode,
 real-time directional shadows keep the map direction and blend with the
 existing ground lightmap.
 
-The emitter catalog covers authored map lights, verified candle, torch,
+The emitter catalog was expanded by surveying all 1,055 RSW world files in the installed GRF. It covers authored map lights, candle, torch,
 brazier, street lamp, fireplace, chandelier and window meshes, and selected map
 effects. Fixtures follow the rendered mesh positions. Indoor windows, including
 verified window regions on terrain wall textures, pick up daylight. Terrain
-walls participate in local-light shadow maps. Where no nearby source reaches the room, a low-intensity ceiling
+walls participate in local-light shadow maps. Candles and modeled fire fixtures have animated flame geometry. Windows have bright pane surfaces, and ceiling fallback lights have a visible fixture. These bodies are depth tested. Where no nearby source reaches the room, a low-intensity ceiling
 emitter is placed above the center of the connected walkable floor around the
 player. The eight closest relevant sources share the shadow budget.
 
 Supported fire, ice, lightning, holy and arcane skills light the scene when
 their client effects play. Recognized persistent areas including Firewall,
 Fire Pillar and Sanctuary emit light until their server units disappear.
-Lightning Bolt and Thunder Storm use a bright blue-white flash.
+Lightning Bolt and Thunder Storm use a bright blue-white flash. Generic
+particle emitters with unidentified payloads and non-emissive effects such as
+smoke or water do not automatically create light.
 
 When using Graphics+, set its shadows, contact occlusion and lamp glow to zero.
 

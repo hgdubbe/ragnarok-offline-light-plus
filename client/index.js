@@ -2,10 +2,19 @@ import { createLighting } from './shadows.js';
 import { zoneLight } from './emitters.js';
 
 const EFFECT_EVENT = 'ragnarok-living-light:skill-effect';
-const FIRE = new Set([17, 18, 19, 80, 81, 82, 83, 186, 2211, 2212, 2213, 2218]);
-const ICE = new Set([14, 15, 86, 87, 88, 89, 184, 2203, 2204, 2219]);
-const ELECTRIC = new Set([20, 21, 84, 85, 187, 2214, 2215, 2220]);
-const HOLY = new Set([24, 28, 29, 34, 70, 77, 79, 156, 189, 253, 254]);
+const FIRE = new Set([
+    17,18,19,80,81,82,83,186,280,654,1018,2006,2211,2212,2213,2218,2225,2259,
+    2443,2452,2485,2486,2561,2567,5248,5252,5254,5335,5343,5367,5389,5409,5411,8443,8444,
+]);
+const ICE = new Set([
+    14,15,86,87,88,89,121,184,281,664,2203,2204,2219,5457,6538,6539,6540,6561,6562,6592,6593,6594,6595,8446,
+]);
+const ELECTRIC = new Set([
+    20,21,84,85,187,282,341,656,2214,2215,2220,2335,2444,2518,5370,5456,6563,6564,6565,6566,6567,6568,
+]);
+const HOLY = new Set([
+    24,28,29,34,70,77,79,156,189,253,254,2038,2040,2321,5241,5247,5250,5262,5263,5264,
+]);
 const ARCANE = new Set([11, 13, 190, 400]);
 
 const strength = (options, key, fallback) => {
@@ -175,6 +184,8 @@ export default function init(options, api) {
                 lighting.begin(shadowLight, outdoors ? sun : 0, active, daylight);
             } else if (stage === 'models') {
                 lighting.apply(ctx);
+            } else if (stage === 'end') {
+                lighting.drawFixtures(ctx);
             }
         },
         free(gl) {

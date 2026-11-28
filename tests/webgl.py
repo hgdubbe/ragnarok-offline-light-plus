@@ -48,6 +48,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         assert samples["firewallGone"] == samples["before"]
         assert samples["ceiling"][0] > 125
         assert samples["window"][2] > samples["window"][0] + 10
+        assert samples["bodyError"] == 0
+        assert samples["candleFlame"][0] > 160
+        assert samples["candleOccluded"][0] < 30
+        assert min(samples["windowPane"]) > 155
         if len(sys.argv) > 1:
             bundle = Path(sys.argv[1]).read_text(encoding="utf-8")
             pairs = []

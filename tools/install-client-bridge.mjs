@@ -1,9 +1,9 @@
 import { readFile, writeFile, mkdir, copyFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { fixtureModels, fixtureAnchors, windowPanes, groundWindowAnchors } from '../client/emitters.js';
+import { fixtureModels, fixtureAnchors, windowPanes, groundWindowAnchors, mapEmitterIds } from '../client/emitters.js';
 
-const marker = '/* Living Light client bridge 0.3.1 */';
+const marker = '/* Living Light client bridge 0.4 */';
 
 function replaceOnce(source, anchor, replacement) {
     const index = source.indexOf(anchor);
@@ -34,10 +34,18 @@ export function patchSkillAndMap(source) {
     const before = 'static spamSkillBeforeHit(a,Ge,tl,el){';
     source = replaceOnce(source, before, before +
         deliver('a === 84 && SkillEffect[a]?.beforeHitEffectId', 'EntityManager.get(Ge)?.position', 'tl ?? Renderer.tick'));
+    const success = 'static spamSkillSuccess(a,Ge,tl,el){';
+    source = replaceOnce(source, success, success +
+        deliver('SkillEffect[a]?.successEffectId || SkillEffect[a]?.successEffectIdOnCaster',
+            'EntityManager.get(SkillEffect[a].successEffectId ? Ge : el)?.position', 'tl ?? Renderer.tick'));
+    const release = 'static spamSkillRelease(a,Ge,tl,el){';
+    source = replaceOnce(source, release, release +
+        deliver('a === 15 && SkillEffect[a]?.releaseEffectId',
+            'EntityManager.get(el)?.position', 'tl ?? Renderer.tick'));
     source = replaceOnce(source, beforeMap, beforeMap + `
         indoors: DB.isIndoor(this.currentMap),
         terrainFixtures: a.livingLightWindows,
-        flameEffects: this.effects.filter(effect => [47, 324, 690, 691, 696].includes(effect.id)).map(effect => ({
+        flameEffects: this.effects.filter(effect => ${JSON.stringify(mapEmitterIds)}.includes(effect.id)).map(effect => ({
             id: effect.id, world: [effect.pos[0] + a.width, effect.pos[1] - 1, effect.pos[2] + a.height]
         })),
     `);

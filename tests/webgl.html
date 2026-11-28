@@ -4,6 +4,7 @@
 <canvas width="240" height="240"></canvas>
 <script type="module">
 import init from '../client/index.js';
+import { createFixtureRenderer, visibleFixture } from '../client/fixtures.js';
 
 const gl = document.querySelector('canvas').getContext('webgl2');
 const result = {};
@@ -204,6 +205,26 @@ setup({shadows:0, lamps:100, skills:0, hour:12}, [], {
 });
 for (let i=0;i<7;i++) frameAt(14000+i*16);
 result.window = pixel(2.5,6);
+
+const physical = createFixtureRenderer();
+const view = { gl, createProgram:program, modelView:identity, projection:identity };
+const candle = visibleFixture({kind:'candle',world:[0,0,0],color:[1,.57,.23]},1);
+const pane = visibleFixture({kind:'window',axis:0,world:[0,0,0],color:[.71,.84,1]},1);
+function body(drawable, depth, z) {
+    restore();
+    gl.depthMask(true);
+    gl.clearColor(.10,.10,.10,1);
+    gl.clearDepth(depth);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    physical.draw(view,[drawable],.08);
+    result.bodyError = gl.getError();
+    return pixel(6,z);
+}
+result.candleFlame = body(candle,1,4.85);
+result.candleOccluded = body(candle,.4,4.85);
+result.windowPane = body(pane,1,6);
+physical.free(gl);
+gl.clearDepth(1);
 
 globalThis.compileLightingTest = (vertex, fragment) => { gl.deleteProgram(program(vertex, fragment)); };
 globalThis.lightingResult = result;
