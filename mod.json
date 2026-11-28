@@ -1,0 +1,16 @@
+{
+  "name": "living-light",
+  "version": "0.2.0",
+  "author": "Local",
+  "description": "Real-time daylight, local map lights and light from skill effects.",
+  "default": "off",
+  "requires": {"app": ">=1.8.5", "era": "any"},
+  "settings": [
+    {"key":"realtime_only","type":"boolean","default":true,"label":"Replace the original baked lighting"},
+    {"key":"sun_moon","type":"number","min":0,"max":100,"default":60,"label":"Sun and moon lighting (%)"},
+    {"key":"shadows","type":"number","min":0,"max":100,"default":68,"label":"Sun and moon shadows (%)"},
+    {"key":"lamps","type":"number","min":0,"max":100,"default":65,"label":"Map lamps and torches (%)"},
+    {"key":"skills","type":"number","min":0,"max":100,"default":75,"label":"Combat skill light (%)"},
+    {"key":"hour","type":"number","min":-1,"max":23,"default":-1,"label":"Lighting hour (-1 follows local time)"}
+  ]
+}

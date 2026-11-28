@@ -1,0 +1,178 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Living Light WebGL regression</title>
+<canvas width="240" height="240"></canvas>
+<script type="module">
+import init from '../client/index.js';
+
+const gl = document.querySelector('canvas').getContext('webgl2');
+const result = {};
+const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const projection = [
+    1/6, 0, 0, 0,
+    0, 0, .1, 0,
+    0, 1/6, 0, 0,
+    -1, -1, .3, 1,
+];
+
+function program(vertex, fragment) {
+    const p = gl.createProgram();
+    for (const [type, code] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, code);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+        gl.attachShader(p, shader);
+        gl.deleteShader(shader);
+    }
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    p.uniform = {};
+    p.attribute = {};
+    for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
+        const { name } = gl.getActiveUniform(p, i);
+        p.uniform[name] = gl.getUniformLocation(p, name);
+    }
+    for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); i++) {
+        const { name } = gl.getActiveAttrib(p, i);
+        p.attribute[name] = gl.getAttribLocation(p, name);
+    }
+    return p;
+}
+
+function texture(format, size) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, format, size, size);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    return tex;
+}
+
+const frame = gl.createFramebuffer();
+gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture(gl.RGBA8, 240), 0);
+gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture(gl.DEPTH_COMPONENT24, 240), 0);
+const baked = texture(gl.RGBA8, 1);
+gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 89]));
+const white = texture(gl.RGBA8, 1);
+gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+
+function buffer(vertices) {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices.flatMap(v => [...v, .5, .5])), gl.STATIC_DRAW);
+    return b;
+}
+
+const plane = buffer([[0,0,0], [12,0,0], [0,0,12], [0,0,12], [12,0,0], [12,0,12]]);
+const wall = buffer([[6,0,3], [6,-3,3], [6,0,9], [6,0,9], [6,-3,3], [6,-3,9]]);
+const surface = program(`#version 300 es
+    in vec3 aPosition;
+    uniform mat4 uMat;
+    void main() { gl_Position = uMat * vec4(aPosition, 1.0); }`, `#version 300 es
+    precision highp float;
+    uniform float uBase;
+    out vec4 fragColor;
+    void main() { fragColor = vec4(vec3(uBase), 1.0); }`);
+
+function draw(p, b) {
+    const { aPosition, aTextureCoord } = p.attribute;
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.enableVertexAttribArray(aPosition);
+    gl.vertexAttribPointer(aPosition, 3, gl.FLOAT, false, 20, 0);
+    if (aTextureCoord !== undefined) {
+        gl.enableVertexAttribArray(aTextureCoord);
+        gl.vertexAttribPointer(aTextureCoord, 2, gl.FLOAT, false, 20, 12);
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    if (aTextureCoord !== undefined) gl.disableVertexAttribArray(aTextureCoord);
+    gl.disableVertexAttribArray(aPosition);
+}
+
+function restore() {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.viewport(0, 0, 240, 240);
+}
+
+const ctx = {
+    gl, tick: 1000, projection, modelView: identity, player: [5.5, 5.5, 0],
+    light: { direction: [.6, -.8, 0] }, lightmap: false, restoreTarget: restore,
+    createProgram: program,
+    drawModelsDepth(p) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, white);
+        draw(p, wall);
+    },
+};
+const map = {
+    name: 'test', width: 6, height: 6, cellLight: new Float32Array(Array.from({ length: 36 }, () => [.25,.25,.75,.75]).flat()),
+    cellHeights: new Float32Array(36 * 4), groundTextures: () => ({ lightmap: baked }),
+};
+
+let hook;
+let cleanups = [];
+const api = {
+    on() {},
+    cleanup(fn) { cleanups.push(fn); },
+    graphics: { hook(newHook) { hook = newHook; }, registerPass() {} },
+};
+function setup(options, lights = []) {
+    if (hook) hook.free(gl);
+    cleanups.forEach(fn => fn());
+    cleanups = [];
+    init(options, api);
+    hook.init(gl, { ...map, lights });
+}
+
+function frameAt(tick, bake = false) {
+    ctx.tick = tick;
+    ctx.lightmap = bake;
+    restore();
+    hook.render('begin', ctx);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.clearColor(.18,.18,.18,1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(surface);
+    gl.uniformMatrix4fv(surface.uniform.uMat, false, projection);
+    gl.uniform1f(surface.uniform.uBase, bake ? .18 : .43);
+    draw(surface, plane);
+    hook.render('models', ctx);
+    const error = gl.getError();
+    if (error !== gl.NO_ERROR) throw new Error('WebGL error ' + error);
+}
+
+function pixel(x, z) {
+    const out = new Uint8Array(4);
+    gl.readPixels(Math.round(x * 20), Math.round(z * 20), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return Array.from(out).slice(0, 3);
+}
+
+setup({ shadows: 100, lamps: 0, skills: 0 });
+frameAt(1000);
+result.sun = { blocked: pixel(5,6), lit: pixel(7,6) };
+frameAt(1016, true);
+result.baked = pixel(5,6);
+ctx.light.direction = [-.6, -.8, 0];
+frameAt(1032);
+result.reversed = { blocked: pixel(7,6), lit: pixel(5,6) };
+
+setup({ shadows: 0, lamps: 100, skills: 0 }, [{ world: [9, -1.8, 6], rgb: [1,.47,.14], radius: 9 }]);
+for (let i = 0; i < 7; i++) frameAt(2000 + i * 16);
+result.lamp = { blocked: pixel(4.25,6), lit: pixel(8.75,6), away: pixel(9,1.5) };
+
+setup({ shadows: 0, lamps: 0, skills: 100 });
+frameAt(3000);
+globalThis.dispatchEvent(new CustomEvent('ragnarok-living-light:skill-effect', {
+    detail: { skill: 20, position: [8, 5.5, 0], tick: 3100, target: 123 },
+}));
+frameAt(3060);
+result.before = pixel(8.5,6);
+frameAt(3100);
+result.flash = { target: pixel(8.5,6), player: pixel(5.5,5.5) };
+frameAt(3800);
+result.after = pixel(8.5,6);
+globalThis.compileLightingTest = (vertex, fragment) => { gl.deleteProgram(program(vertex, fragment)); };
+globalThis.lightingResult = result;
+</script>

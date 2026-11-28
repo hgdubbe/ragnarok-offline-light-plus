@@ -1,0 +1,436 @@
+import SceneCopy from './scene-copy.js';
+import { invert } from './matrix.js';
+
+const SUN_SIZE = 4096;
+const SUN_EXTENT = 48;
+const POINT_SIZE = 256;
+const POINT_NEAR = .12;
+const SHADOWED_LAMPS = 8;
+const MAX_FLASHES = 6;
+const MAX_LIGHTS = SHADOWED_LAMPS + MAX_FLASHES;
+const POINT_SAMPLERS = Array.from({ length: SHADOWED_LAMPS }, (_, i) => `uPoint${i}`);
+
+const FACES = [
+    [[1, 0, 0], [0, -1, 0]], [[-1, 0, 0], [0, -1, 0]],
+    [[0, 1, 0], [0, 0, 1]], [[0, -1, 0], [0, 0, -1]],
+    [[0, 0, 1], [0, -1, 0]], [[0, 0, -1], [0, -1, 0]],
+];
+
+const CASTER_VERTEX = `#version 300 es
+precision highp float;
+in vec3 aPosition;
+in vec2 aTextureCoord;
+uniform mat4 uLightMatrix;
+out vec2 vUv;
+void main() {
+    vUv = aTextureCoord;
+    gl_Position = uLightMatrix * vec4(aPosition, 1.0);
+}`;
+
+const CASTER_FRAGMENT = `#version 300 es
+precision highp float;
+uniform sampler2D uDiffuse;
+in vec2 vUv;
+void main() {
+    if (texture(uDiffuse, vUv).a < .5) discard;
+}`;
+
+const SCREEN_VERTEX = `#version 300 es
+precision highp float;
+in vec2 aPosition;
+out vec2 vUv;
+void main() {
+    vUv = .5 * aPosition + .5;
+    gl_Position = vec4(aPosition, 0.0, 1.0);
+}`;
+
+const SCREEN_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform highp sampler2D uDepth, uColor, uCells, uBaked;
+uniform highp sampler2DShadow uSun;
+uniform highp samplerCubeShadow ${POINT_SAMPLERS.join(', ')};
+uniform mat4 uInverse, uSunMatrix;
+uniform float uSunStrength, uSunTexel;
+uniform bool uHasBake;
+uniform ivec2 uMapSize;
+uniform int uCount;
+uniform vec4 uSources[${MAX_LIGHTS}];  // xyz: emitter position, w: radius
+uniform vec4 uEmission[${MAX_LIGHTS}]; // rgb: intensity, w: cube slot or -1
+out vec4 fragColor;
+
+float bakedVisibility(vec3 world) {
+    if (!uHasBake) return 1.0;
+    vec2 tile = world.xz * .5;
+    ivec2 cell = ivec2(floor(tile));
+    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, uMapSize))) return 1.0;
+    vec4 rect = texelFetch(uCells, cell, 0);
+    if (rect.z <= rect.x) return 1.0;
+    vec4 h = texelFetch(uCells, cell + ivec2(uMapSize.x, 0), 0);
+    vec2 f = fract(tile);
+    // The GND mesh uses the diagonal from its first to its fourth corner.
+    float height = f.x >= f.y
+        ? h.x + f.x * (h.y - h.x) + f.y * (h.w - h.y)
+        : h.x + f.y * (h.z - h.x) + f.x * (h.w - h.z);
+    if (abs(height - world.y) > .06) return 1.0;
+    return texture(uBaked, mix(rect.xy, rect.zw, f)).a;
+}
+
+float sunVisibility(vec3 world, vec3 normal) {
+    vec3 p = (uSunMatrix * vec4(world + normal * .035, 1.0)).xyz * .5 + .5;
+    if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
+    float visible = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 offset = vec2(float(x), float(y)) * uSunTexel * 1.65;
+            visible += texture(uSun, vec3(p.xy + offset, p.z - .00009));
+        }
+    }
+    float edge = max(abs(p.x - .5), abs(p.y - .5));
+    return mix(visible / 9.0, 1.0, smoothstep(.40, .49, edge));
+}
+
+float pointVisibility(int slot, vec3 ray, float range) {
+    float z = max(abs(ray.x), max(abs(ray.y), abs(ray.z)));
+    if (z <= ${POINT_NEAR}) return 1.0;
+    float reference = range / (range - ${POINT_NEAR}) * (1.0 - ${POINT_NEAR} / z);
+    vec4 samplePoint = vec4(ray, reference);
+    ${POINT_SAMPLERS.map((sampler, i) => `if (slot == ${i}) return texture(${sampler}, samplePoint);`).join(' ')}
+    return 1.0;
+}
+
+void main() {
+    float depth = texture(uDepth, vUv).r;
+    if (depth >= 1.0) discard;
+    vec4 position = uInverse * vec4(vec3(vUv, depth) * 2.0 - 1.0, 1.0);
+    vec3 world = position.xyz / position.w;
+    vec3 dx = dFdx(world);
+    vec3 dy = dFdy(world);
+    vec3 perpendicular = cross(dx, dy);
+    vec3 normal = perpendicular / max(length(perpendicular), .000001);
+    vec3 scene = texture(uColor, vUv).rgb;
+
+    if (uSunStrength > 0.0) {
+        float realtime = 1.0 - (1.0 - sunVisibility(world, normal)) * uSunStrength * .62;
+        float baked = bakedVisibility(world);
+        // Keep the darker visibility where they overlap. A black baked
+        // shadow already absorbs the full contribution from this light.
+        scene *= min(1.0, realtime / max(baked, .001));
+    }
+
+    vec3 light = vec3(0.0);
+    for (int i = 0; i < uCount; ++i) {
+        vec3 toLight = uSources[i].xyz - world;
+        float distanceToLight = length(toLight);
+        float range = uSources[i].w;
+        if (distanceToLight >= range) continue;
+        float facing = max(0.0, dot(normal, toLight / max(.001, distanceToLight)));
+        if (facing <= 0.0) continue;
+        float visibility = 1.0;
+        if (uEmission[i].w >= 0.0) {
+            visibility = pointVisibility(int(uEmission[i].w), -toLight + normal * .09, range);
+        }
+        float falloff = 1.0 - distanceToLight / range;
+        light += uEmission[i].rgb * visibility * facing * falloff * falloff;
+    }
+
+    vec3 exposure = 1.0 - exp(-light);
+    fragColor = vec4(scene + exposure * (.19 + .41 * scene) * (1.0 - scene) * 2.5, 1.0);
+}`;
+
+function multiply(a, b) {
+    const result = new Float32Array(16);
+    for (let column = 0; column < 4; column++) {
+        for (let row = 0; row < 4; row++) {
+            for (let k = 0; k < 4; k++) result[column * 4 + row] += a[k * 4 + row] * b[column * 4 + k];
+        }
+    }
+    return result;
+}
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = a => {
+    const length = Math.hypot(...a);
+    return a.map(value => value / length);
+};
+
+function view(eye, backward, up) {
+    const right = unit(cross(up, backward));
+    const above = cross(backward, right);
+    return [
+        right[0], above[0], backward[0], 0,
+        right[1], above[1], backward[1], 0,
+        right[2], above[2], backward[2], 0,
+        -dot(right, eye), -dot(above, eye), -dot(backward, eye), 1,
+    ];
+}
+
+function sunMatrix(direction, center, size) {
+    const backward = unit(direction);
+    const up = Math.abs(backward[1]) > .95 ? [0, 0, 1] : [0, -1, 0];
+    const eye = center.map((value, i) => value + 110 * backward[i]);
+    const matrix = view(eye, backward, up);
+    const texel = 2 * SUN_EXTENT / size;
+    matrix[12] = Math.round(matrix[12] / texel) * texel;
+    matrix[13] = Math.round(matrix[13] / texel) * texel;
+    return multiply([
+        1 / SUN_EXTENT, 0, 0, 0, 0, 1 / SUN_EXTENT, 0, 0,
+        0, 0, -2 / 219, 0, 0, 0, -221 / 219, 1,
+    ], matrix);
+}
+
+function pointMatrix(light, face) {
+    const [direction, up] = FACES[face];
+    const far = light.radius;
+    const near = POINT_NEAR;
+    return multiply([
+        1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -(far + near) / (far - near), -1,
+        0, 0, -2 * far * near / (far - near), 0,
+    ], view(light.world, direction.map(value => -value), up));
+}
+
+function depthTexture(gl, target, size) {
+    const texture = gl.createTexture();
+    gl.bindTexture(target, texture);
+    gl.texStorage2D(target, 1, gl.DEPTH_COMPONENT24, size, size);
+    gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(target, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+    gl.texParameteri(target, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
+    return texture;
+}
+
+function bakeCells(gl, map) {
+    const { width, height, cellLight, cellHeights } = map;
+    const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    if (!width || !height || !cellLight || !cellHeights || width * 2 > limit || height > limit) return null;
+    const data = new Float32Array(width * height * 8);
+    for (let row = 0; row < height; row++) {
+        const start = row * width * 4;
+        const end = start + width * 4;
+        data.set(cellLight.subarray(start, end), start * 2);
+        data.set(cellHeights.subarray(start, end), start * 2 + width * 4);
+    }
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width * 2, height, 0, gl.RGBA, gl.FLOAT, data);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    return texture;
+}
+
+function lampSources(map) {
+    const authored = (map.lights ?? []).flatMap(({ world, rgb, radius }) => {
+        if (!world?.every(Number.isFinite) || !rgb?.every(Number.isFinite) || !(radius > 0) || !rgb.some(value => value > 0)) return [];
+        return [{ world, color: rgb, radius: Math.max(1.5, Math.min(44, radius)) }];
+    });
+    const flameColors = { 47: [1, .58, .22], 690: [1, .26, .13], 691: [.42, 1, .34], 696: [.77, .34, 1] };
+    for (const { id, world } of map.flameEffects ?? []) {
+        if (!flameColors[id] || !world.every(Number.isFinite)) continue;
+        // Many torch effects already sit beside an authored light.
+        if (authored.some(lamp => Math.hypot(...world.map((value, i) => value - lamp.world[i])) < 1.6)) continue;
+        authored.push({ world, color: flameColors[id], radius: 7.5 });
+    }
+    return authored;
+}
+
+export function createLighting() {
+    let map, cells, ambientLamps, lampStrength, start;
+    let framebuffer, caster, program, quad, sunDepth, dummyDepth, cubeFallback, rawDepthSampler;
+    let sun, sunSize, sunStrength, lights = [];
+    const cubes = [];
+
+    function drawDepth(ctx, texture, attachment, size, matrix) {
+        const { gl } = ctx;
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, attachment, texture, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
+        gl.viewport(0, 0, size, size);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.uniformMatrix4fv(caster.uniform.uLightMatrix, false, matrix);
+        ctx.drawModelsDepth(caster);
+        return true;
+    }
+
+    return {
+        get ready() { return Boolean(map); },
+        init(gl, data, lamps, useBake) {
+            map = typeof gl.texStorage2D === 'function' ? data : null;
+            if (!map) return;
+            cells = useBake ? bakeCells(gl, map) : null;
+            ambientLamps = lamps ? lampSources(map) : [];
+            lampStrength = lamps;
+            start = undefined;
+        },
+        begin(ctx, strength, flashes) {
+            if (!map) return;
+            const { gl, tick, light } = ctx;
+            start ??= tick;
+            sunStrength = strength;
+            const player = ctx.player;
+            const center = player && [player[0] + .5, -player[2], player[1] + .5];
+            const distance = lamp => center ? Math.hypot(lamp.world[0] - center[0], lamp.world[2] - center[2]) : Infinity;
+            const nearby = ambientLamps
+                .filter(lamp => distance(lamp) < lamp.radius + 38)
+                .sort((a, b) => distance(a) - a.radius * .35 - distance(b) + b.radius * .35);
+            const shadowed = nearby.slice(0, SHADOWED_LAMPS);
+            const direction = light?.direction;
+            const canShadow = strength > 0 && center && direction?.every(Number.isFinite) && direction[1] < -.05;
+            if (!canShadow) sun = null;
+            const refreshSun = canShadow && (!sun || dot(direction, sun.direction) < .99999 ||
+                Math.hypot(center[0] - sun.center[0], center[2] - sun.center[2]) > 9 ||
+                (!sun.settled && tick - start > 1400));
+            for (const cube of cubes) {
+                if (!shadowed.includes(cube.lamp) || (!cube.settled && tick - start > 1400)) {
+                    cube.lamp = null;
+                    cube.face = 0;
+                }
+            }
+            for (const lamp of shadowed) {
+                if (cubes.some(cube => cube.lamp === lamp)) continue;
+                let cube = cubes.find(entry => !entry.lamp);
+                if (!cube) {
+                    cube = { texture: depthTexture(gl, gl.TEXTURE_CUBE_MAP, POINT_SIZE) };
+                    cubes.push(cube);
+                }
+                Object.assign(cube, { lamp, face: 0, settled: tick - start > 1400 });
+            }
+
+            const work = cubes.find(cube => cube.lamp && cube.face < 6);
+            if (refreshSun || work) {
+                caster ??= ctx.createProgram(CASTER_VERTEX, CASTER_FRAGMENT);
+                framebuffer ??= gl.createFramebuffer();
+                const depthTest = gl.isEnabled(gl.DEPTH_TEST);
+                const depthWrite = gl.getParameter(gl.DEPTH_WRITEMASK);
+                const culling = gl.isEnabled(gl.CULL_FACE);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+                gl.drawBuffers([gl.NONE]);
+                gl.readBuffer(gl.NONE);
+                gl.enable(gl.DEPTH_TEST);
+                gl.depthMask(true);
+                gl.disable(gl.CULL_FACE);
+                gl.useProgram(caster);
+                gl.uniform1i(caster.uniform.uDiffuse, 0);
+                if (refreshSun) {
+                    sunSize ??= Math.min(SUN_SIZE, gl.getParameter(gl.MAX_TEXTURE_SIZE));
+                    sunDepth ??= depthTexture(gl, gl.TEXTURE_2D, sunSize);
+                    const matrix = sunMatrix(direction, center, sunSize);
+                    if (drawDepth(ctx, sunDepth, gl.TEXTURE_2D, sunSize, matrix)) {
+                        sun = { matrix, center, direction: Array.from(direction), settled: tick - start > 1400 };
+                    }
+                }
+                // Amortize first-time cubemap creation over frames.
+                if (work && drawDepth(ctx, work.texture, gl.TEXTURE_CUBE_MAP_POSITIVE_X + work.face,
+                    POINT_SIZE, pointMatrix(work.lamp, work.face))) work.face++;
+                if (culling) gl.enable(gl.CULL_FACE);
+                if (!depthTest) gl.disable(gl.DEPTH_TEST);
+                gl.depthMask(depthWrite);
+                ctx.restoreTarget();
+            }
+
+            lights = flashes.sort((a, b) => b.power - a.power).slice(0, MAX_FLASHES).map(flash => ({ ...flash, slot: -1 }));
+            for (const lamp of shadowed) {
+                const phase = lamp.world[0] * 4.3 + lamp.world[2] * 3.1;
+                const pulse = .91 + .06 * Math.sin(tick * .0037 + phase) + .03 * Math.sin(tick * .0079 + phase);
+                const slot = cubes.findIndex(cube => cube.lamp === lamp && cube.face === 6);
+                lights.push({ ...lamp, power: 2.8 * lampStrength * pulse, slot });
+            }
+        },
+        apply(ctx) {
+            if (!sun && !lights.length) return;
+            const { gl } = ctx;
+            const depth = SceneCopy.depth(gl);
+            const color = SceneCopy.color(gl);
+            const inverse = invert(multiply(ctx.projection, ctx.modelView));
+            if (!depth || !color || !inverse) return;
+            program ??= ctx.createProgram(SCREEN_VERTEX, SCREEN_FRAGMENT);
+            if (!quad) {
+                quad = gl.createBuffer();
+                gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+                gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+            }
+            if (!sunDepth) dummyDepth ??= depthTexture(gl, gl.TEXTURE_2D, 1);
+            if (!cubes.length) cubeFallback ??= depthTexture(gl, gl.TEXTURE_CUBE_MAP, 1);
+            const baked = ctx.lightmap && map.groundTextures?.()?.lightmap;
+            const useBake = Boolean(sun && baked && cells);
+
+            const u = program.uniform;
+            gl.useProgram(program);
+            const bind = (unit, target, texture, location) => {
+                gl.activeTexture(gl.TEXTURE0 + unit);
+                gl.bindTexture(target, texture);
+                gl.uniform1i(location, unit);
+            };
+            bind(0, gl.TEXTURE_2D, depth, u.uDepth);
+            bind(1, gl.TEXTURE_2D, color, u.uColor);
+            bind(2, gl.TEXTURE_2D, sunDepth ?? dummyDepth, u.uSun);
+            bind(3, gl.TEXTURE_2D, cells ?? color, u.uCells);
+            bind(4, gl.TEXTURE_2D, baked || color, u.uBaked);
+            for (let i = 0; i < SHADOWED_LAMPS; i++) {
+                bind(5 + i, gl.TEXTURE_CUBE_MAP, cubes[i]?.texture ?? cubes[0]?.texture ?? cubeFallback, u[POINT_SAMPLERS[i]]);
+            }
+            gl.activeTexture(gl.TEXTURE0);
+            gl.uniformMatrix4fv(u.uInverse, false, inverse);
+            if (sun) gl.uniformMatrix4fv(u.uSunMatrix, false, sun.matrix);
+            gl.uniform1f(u.uSunStrength, sun ? sunStrength : 0);
+            gl.uniform1f(u.uSunTexel, 1 / (sunSize ?? 1));
+            gl.uniform1i(u.uHasBake, useBake);
+            gl.uniform2i(u.uMapSize, map.width ?? 0, map.height ?? 0);
+            gl.uniform1i(u.uCount, lights.length);
+            if (lights.length) {
+                gl.uniform4fv(u['uSources[0]'], lights.flatMap(lamp => [...lamp.world, lamp.radius]));
+                gl.uniform4fv(u['uEmission[0]'], lights.flatMap(lamp => [...lamp.color.map(value => value * lamp.power), lamp.slot]));
+            }
+
+            const depthTest = gl.isEnabled(gl.DEPTH_TEST);
+            const depthWrite = gl.getParameter(gl.DEPTH_WRITEMASK);
+            const blend = gl.isEnabled(gl.BLEND);
+            gl.disable(gl.DEPTH_TEST);
+            gl.depthMask(false);
+            gl.disable(gl.BLEND);
+            gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+            gl.enableVertexAttribArray(program.attribute.aPosition);
+            gl.vertexAttribPointer(program.attribute.aPosition, 2, gl.FLOAT, false, 0, 0);
+            gl.drawArrays(gl.TRIANGLES, 0, 3);
+            gl.disableVertexAttribArray(program.attribute.aPosition);
+            if (depthTest) gl.enable(gl.DEPTH_TEST);
+            gl.depthMask(depthWrite);
+            if (blend) gl.enable(gl.BLEND);
+        },
+        bindSprite(gl, uniform) {
+            gl.uniform1f(uniform.uLLStrength, sun ? sunStrength * .62 : 0);
+            if (!sun) return;
+            if (!rawDepthSampler) {
+                rawDepthSampler = gl.createSampler();
+                gl.samplerParameteri(rawDepthSampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+                gl.samplerParameteri(rawDepthSampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            }
+            gl.activeTexture(gl.TEXTURE0 + 14);
+            gl.bindTexture(gl.TEXTURE_2D, sunDepth);
+            gl.bindSampler(14, rawDepthSampler);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.uniform1i(uniform.uLLDepth, 14);
+            gl.uniform1f(uniform.uLLTexel, 1 / sunSize);
+            gl.uniformMatrix4fv(uniform.uLLMatrix, false, sun.matrix);
+        },
+        free(gl) {
+            if (rawDepthSampler) {
+                gl.bindSampler(14, null);
+                gl.deleteSampler(rawDepthSampler);
+                rawDepthSampler = null;
+            }
+            for (const texture of [cells, sunDepth, dummyDepth, cubeFallback, ...cubes.map(cube => cube.texture)]) {
+                if (texture) gl.deleteTexture(texture);
+            }
+            if (framebuffer) gl.deleteFramebuffer(framebuffer);
+            if (quad) gl.deleteBuffer(quad);
+            for (const shader of [caster, program]) if (shader) gl.deleteProgram(shader);
+            SceneCopy.free(gl);
+            map = cells = framebuffer = caster = program = quad = sunDepth = dummyDepth = cubeFallback = sun = sunSize = null;
+            cubes.length = 0;
+            lights = [];
+        },
+    };
+}
