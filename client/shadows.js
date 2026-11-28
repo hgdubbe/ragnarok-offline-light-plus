@@ -1,6 +1,6 @@
 import SceneCopy from './scene-copy.js';
 import { invert } from './matrix.js';
-import { mapSources, roomCeiling, roomReaches } from './emitters.js';
+import { mapSources, roomCeiling, roomReaches, indoorFloor } from './emitters.js';
 import { createFixtureRenderer, visibleFixture } from './fixtures.js';
 
 const SUN_SIZE = 4096;
@@ -230,7 +230,7 @@ function bakeCells(gl, map) {
 }
 
 export function createLighting() {
-    let map, cells, ambientLamps, lampStrength, start, ceiling, ceilingCell, coveredRoom;
+    let map, cells, ambientLamps, lampStrength, start, ceiling, ceilingCell, coveredRoom, isIndoorFloor;
     let framebuffer, caster, program, quad, sunDepth, dummyDepth, cubeFallback, rawDepthSampler;
     let sun, sunSize, sunStrength, lights = [];
     const cubes = [];
@@ -262,6 +262,7 @@ export function createLighting() {
             ambientLamps = lamps ? mapSources(map) : [];
             lampStrength = lamps;
             start = undefined;
+            isIndoorFloor = indoorFloor(map);
         },
         setFixtures(fixtures) {
             if (!map || !lampStrength || !Array.isArray(fixtures)) return;
@@ -281,14 +282,14 @@ export function createLighting() {
                 .filter(lamp => distance(lamp) < lamp.radius + 24)
                 .sort((a, b) => (distance(a) - a.radius * .2 - (a.kind ? 3 : 0)) -
                     (distance(b) - b.radius * .2 - (b.kind ? 3 : 0)));
-            if (lampStrength && map.indoors && player) {
+            if (lampStrength && map.indoors && player && isIndoorFloor(Math.floor(player[0]),Math.floor(player[1]))) {
                 const cell = Math.floor(player[0]) + ',' + Math.floor(player[1]) + ',' + (daylight > .2);
                 if (cell !== ceilingCell) {
                     ceilingCell = cell;
                     coveredRoom = nearby.some(lamp => distance(lamp) < lamp.radius * .86 &&
                         (lamp.kind !== 'window' || daylight > .2) && roomReaches(map.altitude, player, lamp.world));
                     if (!coveredRoom && (!ceiling || distance(ceiling) > 7 || !roomReaches(map.altitude, player, ceiling.world))) {
-                        ceiling = roomCeiling(map.altitude, player);
+                        ceiling = roomCeiling(map.altitude,player,isIndoorFloor);
                     }
                 }
                 if (!coveredRoom && ceiling) nearby.unshift(ceiling);

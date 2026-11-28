@@ -270,10 +270,25 @@ export function roomReaches(altitude, player, world) {
     return true;
 }
 
-export function roomCeiling(altitude, player) {
+// Cutaway interior maps sometimes include unenclosed grass or field paths.
+export function indoorFloor(map) {
+    if (!map.cellTexture || !map.textureNames) return () => true;
+    const decoder = new TextDecoder('euc-kr');
+    const outside = map.textureNames.map(raw => {
+        const name = decoder.decode(Uint8Array.from(raw, chr => chr.charCodeAt(0)&255)) + '/' + raw;
+        return /필드바닥|숲속바닥|들판|잔디|\bgrass[_./-]|\bmeadow[_./-]|\bfield[_./-]|\bfloor_grass/i.test(name);
+    });
+    return (x,z) => {
+        const tile = Math.floor(x/2)+Math.floor(z/2)*map.width;
+        const texture = map.cellTexture[tile];
+        return texture >= 0 && !outside[texture];
+    };
+}
+
+export function roomCeiling(altitude, player, isIndoorFloor = () => true) {
     if (!player) return null;
     const [px,pz] = player.map(Math.floor);
-    if (!isFloor(altitude,px,pz)) return null;
+    if (!isFloor(altitude,px,pz) || !isIndoorFloor(px,pz)) return null;
     const cells = [[px,pz]];
     const seen = new Set([px+','+pz]);
     const height = altitude.cellHeight(px,pz);
@@ -284,7 +299,7 @@ export function roomCeiling(altitude, player) {
         for (const [nx,nz] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]) {
             const key=nx+','+nz;
             if (seen.has(key) || Math.abs(nx-px)>10 || Math.abs(nz-pz)>10) continue;
-            if (!isFloor(altitude,nx,nz) || Math.abs(altitude.cellHeight(nx,nz)-height) > .8) continue;
+            if (!isFloor(altitude,nx,nz) || !isIndoorFloor(nx,nz) || Math.abs(altitude.cellHeight(nx,nz)-height) > .8) continue;
             seen.add(key);
             cells.push([nx,nz]);
         }

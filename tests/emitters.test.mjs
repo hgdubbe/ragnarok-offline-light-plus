@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fixtureModels, fixtureAnchors, mapSources, roomCeiling, roomReaches, zoneLight, windowPanes, groundWindowAnchors } from '../client/emitters.js';
+import { fixtureModels, fixtureAnchors, mapSources, roomCeiling, roomReaches, indoorFloor, zoneLight, windowPanes, groundWindowAnchors } from '../client/emitters.js';
 
 test('Payon candle anchors follow the mesh wick, not the RSW placement origin', () => {
     const file = '페이욘/양초.rsm';
@@ -59,4 +59,14 @@ test('a nearby light across a blocked passage does not suppress ceiling light', 
     };
     assert.equal(roomReaches(altitude,[3,5,0],[10.5,-3,5.5]),false);
     assert.equal(roomReaches(altitude,[3,5,0],[3.5,-3,10.5]),true);
+});
+
+test('ceiling fixtures ignore exterior terrain in a cutaway interior map', () => {
+    const textures = new Int16Array(4*4).fill(0);
+    for (let row=0;row<4;row++) textures[row*4]=1;
+    const eligible = indoorFloor({width:4,cellTexture:textures,textureNames:['wood.bmp','grass_01.bmp']});
+    const altitude={TYPE:{WALKABLE:2,WATER:4},width:()=>8,height:()=>8,cellHeight:()=>0,cellType:()=>2};
+    assert.equal(roomCeiling(altitude,[0,2,0],eligible),null);
+    const result=roomCeiling(altitude,[3,2,0],eligible);
+    assert.ok(result.world[0]>=2 && result.world[0]<8);
 });

@@ -13,7 +13,8 @@ effects. Fixtures follow the rendered mesh positions. Indoor windows, including
 verified window regions on terrain wall textures, pick up daylight. Terrain
 walls participate in local-light shadow maps. Candles and modeled fire fixtures have animated flame geometry. Windows have bright pane surfaces, and ceiling fallback lights have a visible fixture. These bodies are depth tested. Where no nearby source reaches the room, a low-intensity ceiling
 emitter is placed above the center of the connected walkable floor around the
-player. The eight closest relevant sources share the shadow budget.
+player. Outdoor terrain on cutaway interior maps is excluded. The eight closest
+relevant sources share the shadow budget.
 
 Supported fire, ice, lightning, holy and arcane skills light the scene when
 their client effects play. Recognized persistent areas including Firewall,
