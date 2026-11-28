@@ -206,7 +206,6 @@ export default function init(options, api) {
                     else if (skills) active.push({ ...flash, power: flash.power * skills, world: pulse.world });
                 }
                 if (skills) for (const zone of zones.values()) {
-                    if (!ctx.player || Math.hypot(zone.world[0]-ctx.player[0], zone.world[2]-ctx.player[1]) > zone.radius+20) continue;
                     active.push({ ...zone, power: zone.power * skills });
                 }
                 const phase = (clockHour() - 12) * Math.PI / 12;

@@ -101,6 +101,20 @@ test('a nearby light across a blocked passage does not suppress ceiling light', 
     assert.equal(roomReaches(altitude,[3,5,0],[3.5,-3,10.5]),true);
 });
 
+test('an authored fill is classified by its room and fixture reach', () => {
+    const altitude = {
+        TYPE:{WALKABLE:2,WATER:4},width:()=>20,height:()=>20,
+        cellType:(x,z)=>x===5||x===6 ? 1 : 2,
+    };
+    const rgb=[1,.8,.7];
+    const [,fill,otherRoom]=mapSources({indoors:true,altitude,
+        fixtures:[{kind:'lantern',world:[3.5,-4,5.5]}],
+        lights:[{world:[3.5,-6,8.5],rgb,radius:12},{world:[8.5,-6,5.5],rgb,radius:12}]});
+    assert.equal(fill.shadows,false);
+    assert.ok(fill.power<otherRoom.power);
+    assert.equal(otherRoom.shadows,undefined);
+});
+
 test('ceiling fixtures ignore exterior terrain in a cutaway interior map', () => {
     const textures = new Int16Array(4*4).fill(0);
     for (let row=0;row<4;row++) textures[row*4]=1;

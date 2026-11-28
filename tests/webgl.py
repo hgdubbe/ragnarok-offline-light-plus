@@ -103,6 +103,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         assert lamp["lit"][0] > lamp["lit"][2] + 20
         assert abs(lamp["blocked"][0] - 110) <= 1
         assert lamp["away"][0] > 110
+        offscreen = samples["offscreen"]
+        for frame in ("after","refresh"):
+            assert offscreen[frame]["blocked"] == offscreen["before"]["blocked"]
+            assert max(abs(a-b) for a,b in zip(offscreen[frame]["lit"],offscreen["before"]["lit"])) <= 3
         assert samples["pointSoftening"] >= 4
         assert samples["before"] == samples["after"]
         flash = samples["flash"]

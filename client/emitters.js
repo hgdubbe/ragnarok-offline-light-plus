@@ -344,11 +344,25 @@ export function mapSources(map) {
         if (!profile) return [];
         return [{ world, color:profile.slice(0,3), radius:profile[3], power:profile[4], flicker:.14, shadows:false }];
     });
-    return [...fixtures, ...effects, ...authored.filter(lamp =>
+    const distinct = authored.filter(lamp =>
         !fixtures.some(fixture => distance(fixture.world,lamp.world) < 1.6 ||
             fixture.kind === 'lantern' && Math.hypot(fixture.world[0]-lamp.world[0],fixture.world[2]-lamp.world[2]) < .65 &&
             Math.abs(fixture.world[1]-lamp.world[1]) < 8) &&
-        !effects.some(effect => effect.kind === 'flame' && distance(effect.world,lamp.world) < 1.6))];
+        !effects.some(effect => effect.kind === 'flame' && distance(effect.world,lamp.world) < 1.6));
+    if (map.indoors && map.altitude) {
+        const emitters = [...fixtures,...effects].filter(lamp=>lamp.kind && lamp.kind!=='window');
+        for (const lamp of distinct) {
+            const [x,,z] = lamp.world;
+            // A supplemental map light belongs to its fixture's room. Its role
+            // does not change when the player crosses a doorway.
+            if (emitters.some(fixture=>Math.hypot(fixture.world[0]-x,fixture.world[2]-z)<fixture.radius*.86 &&
+                roomReaches(map.altitude,[x-.5,z-.5],fixture.world))) {
+                lamp.power *= .24;
+                lamp.shadows = false;
+            }
+        }
+    }
+    return [...fixtures, ...effects, ...distinct];
 }
 
 // A lamp across a solid wall does not count as a source for this room.

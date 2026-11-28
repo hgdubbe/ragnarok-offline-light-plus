@@ -140,7 +140,7 @@ function frameAt(tick, bake = false) {
     gl.clearColor(.18,.18,.18,1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(surface);
-    gl.uniformMatrix4fv(surface.uniform.uMat, false, projection);
+    gl.uniformMatrix4fv(surface.uniform.uMat, false, ctx.projection);
     gl.uniform1f(surface.uniform.uBase, bake ? .18 : .43);
     draw(surface, plane);
     hook.render('models', ctx);
@@ -175,6 +175,19 @@ terrainWall = true;
 setup({ shadows: 0, lamps: 100, skills: 0 }, [{ world: [9, -1.8, 6], rgb: [1,.47,.14], radius: 9 }]);
 for (let i = 0; i < 7; i++) frameAt(2000 + i * 16);
 result.lamp = { blocked: pixel(4.25,6), lit: pixel(8.75,6), away: pixel(9,1.5) };
+
+// A panned camera still sees the wall and floor when the emitter and the
+// player both leave that part of the viewport.
+const beforePan = {lit:pixel(7.5,6), blocked:pixel(4.25,6)};
+ctx.projection = [...projection];
+ctx.projection[12] += 4/6;
+ctx.player = [-34,5.5,0];
+frameAt(2120);
+result.offscreen = {before:beforePan, after:{lit:pixel(11.5,6), blocked:pixel(8.25,6)}};
+frameAt(3500);
+result.offscreen.refresh = {lit:pixel(11.5,6), blocked:pixel(8.25,6)};
+ctx.projection = projection;
+ctx.player = [5.5,5.5,0];
 
 const edge = [];
 for (const shadow_softness of [0,100]) {

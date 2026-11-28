@@ -10,6 +10,7 @@ const POINT_NEAR = .12;
 const SHADOWED_LAMPS = 8;
 const MAX_FLASHES = 6;
 const MAX_VISIBLE_FIXTURES = 112;
+const SHADOW_SLOT_MARGIN = 2;
 const MAX_LIGHTS = SHADOWED_LAMPS + MAX_FLASHES;
 const POINT_SAMPLERS = Array.from({ length: SHADOWED_LAMPS }, (_, i) => `uPoint${i}`);
 
@@ -168,6 +169,25 @@ function multiply(a, b) {
     return result;
 }
 
+function viewPlanes(projection, modelView) {
+    const matrix = multiply(projection, modelView);
+    const planes = [];
+    for (let axis=0;axis<3;axis++) {
+        for (const sign of [1,-1]) {
+            const plane = [0,4,8,12].map(row=>matrix[row+3]+sign*matrix[row+axis]);
+            const length = Math.hypot(plane[0],plane[1],plane[2]);
+            if (length > 1e-6) planes.push(plane.map(value=>value/length));
+        }
+    }
+    return planes;
+}
+
+function outsideView(planes, [x,y,z]) {
+    let gap = 0;
+    for (const [a,b,c,d] of planes) gap = Math.max(gap,-(a*x+b*y+c*z+d));
+    return gap;
+}
+
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = a => {
@@ -243,7 +263,7 @@ function bakeCells(gl, map) {
 }
 
 export function createLighting() {
-    let map, cells, ambientLamps, start, ceiling, ceilingCell, coveredRoom, fixtureRoom, isIndoorFloor;
+    let map, cells, ambientLamps, start, ceiling, ceilingCell, coveredRoom, isIndoorFloor;
     let framebuffer, caster, program, quad, sunDepth, dummyDepth, cubeFallback, rawDepthSampler;
     let sun, sunSize, sunStrength, shadowSoftness, lights = [];
     const cubes = [];
@@ -291,29 +311,38 @@ export function createLighting() {
             const player = ctx.player;
             const center = player && [player[0] + .5, -player[2], player[1] + .5];
             const distance = lamp => center ? Math.hypot(lamp.world[0] - center[0], lamp.world[2] - center[2]) : Infinity;
-            const rank = lamp => distance(lamp)-lamp.radius*.2-
-                (lamp.kind ? (map.indoors && lamp.kind !== 'window' ? 11 : 3) : 0);
-            const nearby = lampStrength ? ambientLamps
-                .filter(lamp => distance(lamp) < lamp.radius + 24)
-                .sort((a,b)=>rank(a)-rank(b)) : [];
             const inside = lampStrength && map.indoors && player && isIndoorFloor(Math.floor(player[0]),Math.floor(player[1]));
             if (inside) {
                 const cell = Math.floor(player[0]) + ',' + Math.floor(player[1]) + ',' + (daylight > .2);
                 if (cell !== ceilingCell) {
                     ceilingCell = cell;
-                    const room = nearby.filter(lamp => distance(lamp) < lamp.radius*.86 &&
+                    coveredRoom = ambientLamps.some(lamp => distance(lamp) < lamp.radius*.86 &&
                         (lamp.kind !== 'window' || daylight > .2) && roomReaches(map.altitude,player,lamp.world));
-                    coveredRoom = room.length > 0;
-                    fixtureRoom = room.some(lamp=>lamp.kind);
                     if (!coveredRoom && (!ceiling || distance(ceiling) > 7 || !roomReaches(map.altitude, player, ceiling.world))) {
                         ceiling = roomCeiling(map.altitude,player,isIndoorFloor);
                     }
                 }
-                if (!coveredRoom && ceiling) nearby.unshift(ceiling);
             }
-            const dimAuthored = inside && fixtureRoom;
-            const shadowed = nearby.filter(lamp => lamp.shadows !== false &&
-                (!dimAuthored || lamp.kind) && (lamp.kind !== 'window' || daylight > .07))
+            const planes = viewPlanes(ctx.projection,ctx.modelView);
+            const ranks = new Map();
+            const nearby = [];
+            const consider = lamp => {
+                const gap = outsideView(planes,lamp.world);
+                // A source's sphere can light visible geometry even if its centre clips out.
+                if (gap >= lamp.radius + 1) return;
+                const fixture = lamp.kind ? (map.indoors && lamp.kind !== 'window' ? 11 : 3) : 0;
+                ranks.set(lamp,Math.min(distance(lamp),lamp.radius+24)+gap-lamp.radius*.2-fixture);
+                nearby.push(lamp);
+            };
+            if (lampStrength) {
+                for (const lamp of ambientLamps) consider(lamp);
+                if (inside && !coveredRoom && ceiling) consider(ceiling);
+            }
+            nearby.sort((a,b)=>ranks.get(a)-ranks.get(b));
+            const resident = new Set(cubes.map(cube=>cube.lamp));
+            const shadowRank = lamp => ranks.get(lamp)-(resident.has(lamp) ? SHADOW_SLOT_MARGIN : 0);
+            const shadowed = nearby.filter(lamp => lamp.shadows !== false && (lamp.kind !== 'window' || daylight > .07))
+                .sort((a,b)=>shadowRank(a)-shadowRank(b))
                 .slice(0,SHADOWED_LAMPS);
             const direction = light?.direction;
             const canShadow = strength > 0 && center && direction?.every(Number.isFinite) && direction[1] < -.05;
@@ -322,9 +351,13 @@ export function createLighting() {
                 Math.hypot(center[0] - sun.center[0], center[2] - sun.center[2]) > 9 ||
                 (!sun.settled && tick - start > 1400));
             for (const cube of cubes) {
-                if (!shadowed.includes(cube.lamp) || (!cube.settled && tick - start > 1400)) {
+                if (!shadowed.includes(cube.lamp)) {
                     cube.lamp = null;
                     cube.face = 0;
+                    cube.ready = false;
+                } else if (!cube.settled && tick - start > 1400) {
+                    cube.face = 0;
+                    cube.settled = true;
                 }
             }
             for (const lamp of shadowed) {
@@ -334,7 +367,7 @@ export function createLighting() {
                     cube = { texture: depthTexture(gl, gl.TEXTURE_CUBE_MAP, POINT_SIZE) };
                     cubes.push(cube);
                 }
-                Object.assign(cube, { lamp, face: 0, settled: tick - start > 1400 });
+                Object.assign(cube, { lamp, face: 0, ready: false, settled: tick - start > 1400 });
             }
 
             const work = cubes.find(cube => cube.lamp && cube.face < 6);
@@ -362,7 +395,9 @@ export function createLighting() {
                 }
                 // Amortize first-time cubemap creation over frames.
                 if (work && drawDepth(ctx, work.texture, gl.TEXTURE_CUBE_MAP_POSITIVE_X + work.face,
-                    POINT_SIZE, pointMatrix(work.lamp, work.face), work.lamp)) work.face++;
+                    POINT_SIZE, pointMatrix(work.lamp, work.face), work.lamp)) {
+                    if (++work.face === 6) work.ready = true;
+                }
                 if (culling) gl.enable(gl.CULL_FACE);
                 if (!depthTest) gl.disable(gl.DEPTH_TEST);
                 gl.depthMask(depthWrite);
@@ -370,24 +405,24 @@ export function createLighting() {
             }
 
             const influence = flash => center ? flash.power / (1 + distance(flash) / flash.radius) : flash.power;
-            lights = flashes.sort((a, b) => influence(b) - influence(a)).slice(0, MAX_FLASHES)
+            lights = flashes.filter(flash=>outsideView(planes,flash.world)<flash.radius)
+                .sort((a, b) => influence(b) - influence(a)).slice(0, MAX_FLASHES)
                 .map(flash => ({ ...flash, slot: -1 }));
             const powerScale = lamp => {
                 const phase = lamp.world[0]*4.3+lamp.world[2]*3.1;
                 const pulse = 1+lamp.flicker*(.65*Math.sin(tick*.0037+phase)+.35*Math.sin(tick*.0079+phase));
                 const daytime = lamp.kind === 'window' ? .07+.93*daylight
                     : !map.indoors && lamp.kind === 'lamp' ? 1-.72*daylight : 1;
-                return lampStrength*pulse*daytime*(dimAuthored && !lamp.kind ? .24 : 1);
+                return lampStrength*pulse*daytime;
             };
             const accentBudget = MAX_FLASHES-lights.length;
             if (accentBudget) {
-                const accents = nearby.filter(lamp => !shadowed.includes(lamp) &&
-                    (lamp.kind || lamp.shadows === false || dimAuthored) && distance(lamp) < lamp.radius+8)
+                const accents = nearby.filter(lamp => !shadowed.includes(lamp))
                     .slice(0,accentBudget);
                 for (const lamp of accents) lights.push({ ...lamp, power:lamp.power*powerScale(lamp), slot:-1 });
             }
             for (const lamp of shadowed) {
-                const slot = cubes.findIndex(cube => cube.lamp === lamp && cube.face === 6);
+                const slot = cubes.findIndex(cube => cube.lamp === lamp && cube.ready);
                 lights.push({ ...lamp, power:lamp.power*powerScale(lamp), slot });
             }
             const atmosphere = [], bodies = [];

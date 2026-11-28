@@ -27,8 +27,9 @@ materials and a mesh-local glow for other models. Indoor fixtures take priority
 for shadow maps, and nearby map lights provide a weaker fill in fixture-lit
 rooms. Where no nearby source
 reaches the room, a warm fill light is placed above the connected walkable
-floor around the player. Outdoor terrain on cutaway interior maps is excluded. The eight closest
-relevant sources share the shadow budget.
+floor around the player. Outdoor terrain on cutaway interior maps is excluded.
+A source stays eligible when its light reaches the camera view, including when
+the fixture itself is off-screen. Eight local sources share the shadow budget.
 
 Supported fire, ice, lightning, holy and arcane skills light the scene when
 their client effects play. Recognized persistent areas including Firewall,
