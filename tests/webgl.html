@@ -68,6 +68,7 @@ function buffer(vertices) {
 
 const plane = buffer([[0,0,0], [12,0,0], [0,0,12], [0,0,12], [12,0,0], [12,0,12]]);
 const wall = buffer([[6,0,3], [6,-3,3], [6,0,9], [6,0,9], [6,-3,3], [6,-3,9]]);
+const ledge = buffer([[5,-.38,4],[7,-.38,4],[5,-.38,8],[5,-.38,8],[7,-.38,4],[7,-.38,8]]);
 const surface = program(`#version 300 es
     in vec3 aPosition;
     uniform mat4 uMat;
@@ -130,7 +131,7 @@ function setup(options, lights = [], extra = {}) {
     hook.init(gl, { ...map, lights, ...extra });
 }
 
-function frameAt(tick, bake = false) {
+function frameAt(tick, bake = false, extra = null) {
     ctx.tick = tick;
     ctx.lightmap = bake;
     restore();
@@ -143,6 +144,7 @@ function frameAt(tick, bake = false) {
     gl.uniformMatrix4fv(surface.uniform.uMat, false, ctx.projection);
     gl.uniform1f(surface.uniform.uBase, bake ? .18 : .43);
     draw(surface, plane);
+    if (extra) draw(surface,extra);
     hook.render('models', ctx);
     const error = gl.getError();
     if (error !== gl.NO_ERROR) throw new Error('WebGL error ' + error);
@@ -196,6 +198,14 @@ for (const shadow_softness of [0,100]) {
     edge.push(Array.from({length:24},(_,i)=>pixel(5.75,2.3+i*.05)[0]));
 }
 result.pointSoftening = Math.max(...edge[0].map((pixel,i)=>Math.abs(pixel-edge[1][i])));
+
+const contact = [];
+for (const contact_shadows of [0,100]) {
+    setup({shadows:0,lamps:0,skills:0,contact_shadows});
+    frameAt(2600,false,ledge);
+    contact.push({edge:pixel(4.8,6),remote:pixel(2,6),onTop:pixel(6,6)});
+}
+result.contactShadow = {off:contact[0], on:contact[1]};
 
 setup({ shadows: 0, lamps: 0, skills: 100 });
 frameAt(3000);
@@ -256,13 +266,13 @@ const [shaft] = fixtureAtmosphere({
     kind:'window', axis:0, world:[0,0,.5], visualOrigin:[0,0,-.8], color:[.71,.84,1],
 },1,1);
 const spark = [-.6,0,0,.08,0,7,0,.9,1.2,0,0];
-function body(drawable, depth, z) {
+function body(drawable, depth, z, base = .1, additive = false) {
     restore();
     gl.depthMask(true);
-    gl.clearColor(.10,.10,.10,1);
+    gl.clearColor(base,base,base,1);
     gl.clearDepth(depth);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    physical.draw(view,[drawable],.08);
+    physical.draw(view,[drawable],.08,additive);
     result.bodyError = gl.getError();
     return pixel(6,z);
 }
@@ -274,6 +284,7 @@ result.lanternOccluded = body(paper,.4,6);
 result.halo = body(halo,1,6);
 result.haloEdge = pixel(2.5,6);
 result.haloOccluded = body(halo,.4,6);
+result.highlightGlow = body(halo,1,6,.8,true);
 result.shaftCore = body(shaft,1,9.85);
 result.shaftEdge = pixel(2,9.85);
 result.shaftOccluded = body(shaft,.30,9.85);

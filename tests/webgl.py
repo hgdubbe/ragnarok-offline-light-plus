@@ -46,7 +46,8 @@ def check_settings(page, url):
         }""")
         page.get_by_role("button", name="Living Light", exact=True).click()
 
-    values = {"Indoor day":80, "Indoor night":84, "Outdoor day":91, "Outdoor night":96, "Shadow softening":73}
+    values = {"Indoor day":80, "Indoor night":84, "Outdoor day":91, "Outdoor night":96,
+              "Shadow softening":73, "Contact shadows":41, "Fixture glow":66}
 
     def slider(label):
         return page.get_by_role("slider", name=label, exact=True)
@@ -73,6 +74,8 @@ def check_settings(page, url):
     page.get_by_role("button", name="Reset to mod settings").click()
     assert slider("Indoor day").input_value() == "0"
     assert slider("Shadow softening").input_value() == "37"
+    assert slider("Contact shadows").input_value() == "56"
+    assert slider("Fixture glow").input_value() == "70"
     assert page.evaluate("JSON.parse(localStorage.getItem('lighting'))") == {}
     print("Lighting sliders apply immediately, persist after reload, and reset to mod defaults")
 
@@ -108,6 +111,10 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
             assert offscreen[frame]["blocked"] == offscreen["before"]["blocked"]
             assert max(abs(a-b) for a,b in zip(offscreen[frame]["lit"],offscreen["before"]["lit"])) <= 3
         assert samples["pointSoftening"] >= 4
+        contact = samples["contactShadow"]
+        assert contact["on"]["edge"][0] + 8 < contact["off"]["edge"][0]
+        assert contact["on"]["remote"] == contact["off"]["remote"]
+        assert contact["on"]["onTop"] == contact["off"]["onTop"]
         assert samples["before"] == samples["after"]
         flash = samples["flash"]
         assert flash["target"][2] > flash["target"][0] + 15
@@ -127,6 +134,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         assert max(samples["lanternOccluded"]) < 30
         assert samples["halo"][0] > samples["haloEdge"][0] + 15
         assert max(samples["haloOccluded"]) < 30
+        assert min(samples["highlightGlow"]) > 210
         assert samples["shaftCore"][2] > samples["shaftEdge"][2] + 12
         assert max(samples["shaftOccluded"]) < 30
         assert samples["sparkCore"][2] > 180

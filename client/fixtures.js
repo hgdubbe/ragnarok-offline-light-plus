@@ -43,8 +43,11 @@ void main() {
         float mullion = .70+.30*smoothstep(.019,.07,min(abs(p.x),abs(p.y+.22)));
         fragColor = vec4(mix(vTint,vec3(1.0,.98,.93),.68),glass*mullion*strength);
     } else if (kind == 5) {
-        float fade = max(0.0,1.0-dot(p,p));
-        fragColor = vec4(vTint, strength*fade*fade*fade);
+        float radial = dot(p,p);
+        float fade = max(0.0,1.0-radial);
+        float core = exp(-radial*13.0);
+        fragColor = vec4(mix(vTint,vec3(1,.96,.82),.30*core),
+            strength*fade*fade*(.48+.52*core));
     } else if (kind == 6) {
         float t = p.y*.5+.5;
         float width = 1.0-smoothstep(.08,1.0,abs(p.x));
@@ -85,33 +88,35 @@ export function visibleFixture(lamp, brightness) {
     return [...world,width,height,kind,orientation,Math.min(1,brightness),...lamp.color];
 }
 
-export function fixtureAtmosphere(lamp, brightness, daylight) {
+export function fixtureAtmosphere(lamp, brightness, daylight, glow = 1) {
     const shape = shapes[lamp.kind];
     if (!shape || brightness <= .02) return [];
     const [kind,width,height] = shape;
     const base = lamp.visualOrigin ?? lamp.world;
     const y = kind === 1 ? base[1]-height*.9 : base[1];
     const spread = lamp.size ? Math.min(1.6,Math.hypot(lamp.size[0],lamp.size[2])) : 0;
-    const halo = [base[0],y,base[2],Math.max(.47,width*2.2,spread*1.55),Math.max(.50,height*1.6,spread*.8),
-        5,0,.18*brightness,...lamp.color];
+    const halo = glow > 0 ? [[base[0],y,base[2],Math.max(.54,width*2.55,spread*1.75),Math.max(.56,height*1.80,spread),
+        5,0,.225*brightness*glow,...lamp.color]] : [];
     if (lamp.panel?.length) {
         const opacity = lamp.kind === 'lantern' || lamp.masked ? .72 : .43;
-        return [halo,{panel:lamp.panel,strength:opacity*brightness,color:lamp.color}];
+        return [...halo,{panel:lamp.panel,strength:opacity*brightness,color:lamp.color}];
     }
-    if (kind !== 3 || daylight <= .07 || !lamp.visualOrigin) return [halo];
+    if (kind !== 3 || daylight <= .07 || !lamp.visualOrigin) return halo;
     const axis = (lamp.axis ?? 0) === 0 ? 2 : 0;
     const offset = lamp.world[axis]-base[axis];
-    if (Math.abs(offset) < .08) return [halo];
+    if (Math.abs(offset) < .08) return halo;
     const direction = Math.sign(offset)*(axis === 0 ? 1 : 2);
-    const shaft = [...base,width,5.2,6,direction,.14*daylight*brightness,...lamp.color];
-    return [shaft,halo];
+    const shaft = [...base,width,5.2,6,direction,.12*daylight*brightness,...lamp.color];
+    const spill = [...base,width*.92,4.3,6,Math.sign(direction)*(4+Math.abs(direction)),
+        .055*daylight*brightness,...lamp.color];
+    return [shaft,...halo,spill];
 }
 
 export function createFixtureRenderer() {
     let program, buffer, vao, vertices = new Float32Array(0);
     const corners = [[-1,-1],[1,-1],[-1,1],[-1,1],[1,-1],[1,1]];
     return {
-        draw(ctx, bodies, seconds) {
+        draw(ctx, bodies, seconds, additive = false) {
             if (!bodies.length) return;
             const { gl } = ctx;
             const oldVAO=gl.getParameter(gl.VERTEX_ARRAY_BINDING);
@@ -160,12 +165,13 @@ export function createFixtureRenderer() {
                     const t = (cy+1)*.5;
                     let px = x+sx*cx*width, py = y-cy*height, pz = z+sz*cx*width;
                     if (kind === 6) {
-                        const dx = Math.abs(direction) === 1 ? direction : 0;
-                        const dz = Math.abs(direction) === 2 ? Math.sign(direction) : 0;
+                        const axis = Math.abs(direction);
+                        const dx = axis%4 === 1 ? Math.sign(direction) : 0;
+                        const dz = axis%4 === 2 ? Math.sign(direction) : 0;
                         const span = cx*width*(.82+1.78*t);
-                        px = x+dx*(.06+height*t)+dz*span;
-                        py = y+height*.65*t;
-                        pz = z+dz*(.06+height*t)-dx*span;
+                        px = x+dx*(.06+height*t)+(axis<4 ? dz*span : 0);
+                        py = y+height*.65*t+(axis>4 ? span : 0);
+                        pz = z+dz*(.06+height*t)-(axis<4 ? dx*span : 0);
                     } else if (kind === 7) {
                         px += r*t;
                         py = y+g*t+sy*cx*width;
@@ -193,7 +199,8 @@ export function createFixtureRenderer() {
             gl.disable(gl.CULL_FACE);
             gl.enable(gl.BLEND);
             gl.blendEquation(gl.FUNC_ADD);
-            gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+            if (additive) gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE,gl.ZERO,gl.ONE);
+            else gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
             gl.useProgram(program);
             gl.uniformMatrix4fv(u.uView,false,ctx.modelView);
             gl.uniformMatrix4fv(u.uProjection,false,ctx.projection);

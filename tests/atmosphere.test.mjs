@@ -5,10 +5,12 @@ import { appendSparks } from '../client/electricity.js';
 
 test('window shafts follow the indoor side of the pane and require daylight', () => {
     const pane = {kind:'window', axis:0, world:[3,-3,2], visualOrigin:[3,-3,4], color:[.7,.8,1]};
-    const [shaft,halo] = fixtureAtmosphere(pane,1,1);
+    const [shaft,halo,spill] = fixtureAtmosphere(pane,1,1);
     assert.deepEqual(shaft.slice(0,3),pane.visualOrigin);
     assert.deepEqual(shaft.slice(5,7),[6,-2]);
     assert.equal(halo[5],5);
+    assert.deepEqual(spill.slice(5,7),[6,-6]);
+    assert.deepEqual(fixtureAtmosphere(pane,1,1,0).map(shape=>shape[5]),[6,6]);
     assert.deepEqual(fixtureAtmosphere(pane,.1,0).map(shape => shape[5]),[5]);
     assert.deepEqual(fixtureAtmosphere({...pane,axis:1,world:[5,-3,4]},1,1)[0].slice(5,7),[6,1]);
     for (const kind of ['ceiling',undefined]) {

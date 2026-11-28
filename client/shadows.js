@@ -56,10 +56,11 @@ const SCREEN_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform highp sampler2D uDepth, uColor, uCells, uBaked;
+uniform highp sampler2D uSunRaw;
 uniform highp sampler2DShadow uSun;
 uniform highp samplerCubeShadow ${POINT_SAMPLERS.join(', ')};
 uniform mat4 uInverse, uSunMatrix;
-uniform float uSunStrength, uSunTexel, uShadowSoftness;
+uniform float uSunStrength, uSunTexel, uShadowSoftness, uContactStrength;
 uniform bool uHasBake;
 uniform ivec2 uMapSize;
 uniform int uCount;
@@ -87,15 +88,28 @@ float bakedVisibility(vec3 world) {
 float sunVisibility(vec3 world, vec3 normal) {
     vec3 p = (uSunMatrix * vec4(world + normal * .035, 1.0)).xyz * .5 + .5;
     if (any(lessThan(p, vec3(0.0))) || any(greaterThan(p, vec3(1.0)))) return 1.0;
-    float visible = 0.0;
-    for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-            vec2 offset = vec2(float(x), float(y)) * uSunTexel * 4.5 * uShadowSoftness;
-            visible += texture(uSun, vec3(p.xy + offset, p.z - .00009));
+    float reference = p.z - .00009;
+    float visible = texture(uSun, vec3(p.xy,reference));
+    if (uShadowSoftness > 0.0) {
+        float gap = 0.0, blockers = 0.0;
+        // The projection is orthographic. A blocker close to the receiver
+        // must keep its hard contact even when distant shadows are soft.
+        for (int i=0;i<4;i++) {
+            vec2 axis = i < 2 ? vec2(i==0 ? -1.0 : 1.0,0.0) : vec2(0.0,i==2 ? -1.0 : 1.0);
+            float depth = texture(uSunRaw,p.xy+axis*uSunTexel*2.5).r;
+            if (depth < reference) { gap += reference-depth; blockers += 1.0; }
         }
+        float spread = uSunTexel * uShadowSoftness * clamp(.8 + gap*440.0/max(1.0,blockers),.8,7.0);
+        for (int y=-1;y<=1;y++) {
+            for (int x=-1;x<=1;x++) {
+                if (x==0 && y==0) continue;
+                visible += texture(uSun,vec3(p.xy+vec2(float(x),float(y))*spread,reference));
+            }
+        }
+        visible /= 9.0;
     }
     float edge = max(abs(p.x - .5), abs(p.y - .5));
-    return mix(visible / 9.0, 1.0, smoothstep(.40, .49, edge));
+    return mix(visible, 1.0, smoothstep(.40, .49, edge));
 }
 
 float pointCompare(int slot, vec3 ray, float range) {
@@ -120,11 +134,34 @@ float pointVisibility(int slot, vec3 ray, float range) {
         pointCompare(slot,ray+y,range) + pointCompare(slot,ray-y,range));
 }
 
+vec3 worldAt(vec2 uv,float depth) {
+    vec4 position = uInverse * vec4(vec3(uv,depth)*2.0-1.0,1.0);
+    return position.xyz/position.w;
+}
+
+float contactShadow(vec3 world, vec3 normal, vec3 dx, vec3 dy) {
+    const vec2 taps[8] = vec2[8](vec2(.45,0),vec2(-.45,0),vec2(0,.45),vec2(0,-.45),
+        vec2(.71,.71),vec2(-.71,.71),vec2(.71,-.71),vec2(-.71,-.71));
+    float footprint = max(length(dx),length(dy));
+    if (footprint > .3) return 0.0;
+    vec2 radius = clamp(.95/max(.001,footprint),2.0,26.0)/vec2(textureSize(uDepth,0));
+    float blocked = 0.0;
+    for (int i=0;i<8;i++) {
+        vec2 uv = clamp(vUv+taps[i]*radius,vec2(0.0),vec2(1.0));
+        float depth = texture(uDepth,uv).r;
+        if (depth >= 1.0) continue;
+        vec3 delta = worldAt(uv,depth)-world;
+        float span = length(delta);
+        float height = dot(normal,delta);
+        blocked += smoothstep(.05,.42,height/max(.035,span))*(1.0-smoothstep(.26,1.20,span));
+    }
+    return clamp(blocked*.24,0.0,.55)*uContactStrength;
+}
+
 void main() {
-    float depth = texture(uDepth, vUv).r;
+    float depth = texture(uDepth,vUv).r;
     if (depth >= 1.0) discard;
-    vec4 position = uInverse * vec4(vec3(vUv, depth) * 2.0 - 1.0, 1.0);
-    vec3 world = position.xyz / position.w;
+    vec3 world = worldAt(vUv,depth);
     vec3 dx = dFdx(world);
     vec3 dy = dFdy(world);
     vec3 perpendicular = cross(dx, dy);
@@ -155,8 +192,10 @@ void main() {
         light += uEmission[i].rgb * visibility * facing * falloff * falloff;
     }
 
+    float contact = uContactStrength > 0.0 ? contactShadow(world,normal,dx,dy) : 0.0;
     vec3 exposure = 1.0 - exp(-light);
-    fragColor = vec4(scene + exposure * (.19 + .41 * scene) * (1.0 - scene) * 2.5, 1.0);
+    vec3 direct = exposure * (.19 + .41*scene) * (1.0-scene) * 2.5;
+    fragColor = vec4(scene*(1.0-contact) + direct*(1.0-.42*contact),1.0);
 }`;
 
 function multiply(a, b) {
@@ -265,11 +304,20 @@ function bakeCells(gl, map) {
 export function createLighting() {
     let map, cells, ambientLamps, start, ceiling, ceilingCell, coveredRoom, isIndoorFloor;
     let framebuffer, caster, program, quad, sunDepth, dummyDepth, cubeFallback, rawDepthSampler;
-    let sun, sunSize, sunStrength, shadowSoftness, lights = [];
+    let sun, sunSize, sunStrength, shadowSoftness, contactStrength, lights = [];
     const cubes = [];
     const fixtureRenderer = createFixtureRenderer();
-    let bodyInstances = [];
+    let bodyInstances = [], glowInstances = [];
     const noEmitter = [0,0,0,0];
+
+    function depthSampler(gl) {
+        if (!rawDepthSampler) {
+            rawDepthSampler = gl.createSampler();
+            gl.samplerParameteri(rawDepthSampler,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+            gl.samplerParameteri(rawDepthSampler,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+        }
+        return rawDepthSampler;
+    }
 
     function drawDepth(ctx, texture, attachment, size, matrix, source) {
         const { gl } = ctx;
@@ -302,12 +350,13 @@ export function createLighting() {
             ambientLamps = mapSources(map);
             ceilingCell = null;
         },
-        begin(ctx, strength, flashes, daylight, lampStrength, softness) {
+        begin(ctx, strength, flashes, daylight, lampStrength, softness, contact, glow) {
             if (!map) return;
             const { gl, tick, light } = ctx;
             start ??= tick;
             sunStrength = strength;
             shadowSoftness = softness;
+            contactStrength = contact;
             const player = ctx.player;
             const center = player && [player[0] + .5, -player[2], player[1] + .5];
             const distance = lamp => center ? Math.hypot(lamp.world[0] - center[0], lamp.world[2] - center[2]) : Infinity;
@@ -426,19 +475,25 @@ export function createLighting() {
                 lights.push({ ...lamp, power:lamp.power*powerScale(lamp), slot });
             }
             const atmosphere = [], bodies = [];
+            glowInstances = [];
             for (const lamp of nearby.slice(0,MAX_VISIBLE_FIXTURES)) {
                 const brightness = Math.min(1,powerScale(lamp)*2.15);
-                atmosphere.push(...fixtureAtmosphere(lamp,brightness,daylight));
+                for (const item of fixtureAtmosphere(lamp,brightness,daylight,glow)) {
+                    if (item[5] === 5) glowInstances.push(item);
+                    else atmosphere.push(item);
+                }
                 const body = visibleFixture(lamp,brightness);
                 if (body) bodies.push(body);
             }
             bodyInstances = atmosphere.concat(bodies);
         },
         drawFixtures(ctx, sparks = []) {
-            fixtureRenderer.draw(ctx,bodyInstances.concat(sparks),(ctx.tick-(start ?? ctx.tick))*.001);
+            const time = (ctx.tick-(start ?? ctx.tick))*.001;
+            fixtureRenderer.draw(ctx,bodyInstances.concat(sparks),time);
+            fixtureRenderer.draw(ctx,glowInstances,time,true);
         },
         apply(ctx) {
-            if (!sun && !lights.length) return;
+            if (!sun && !lights.length && !contactStrength) return;
             const { gl } = ctx;
             const depth = SceneCopy.depth(gl);
             const color = SceneCopy.color(gl);
@@ -470,12 +525,16 @@ export function createLighting() {
             for (let i = 0; i < SHADOWED_LAMPS; i++) {
                 bind(5 + i, gl.TEXTURE_CUBE_MAP, cubes[i]?.texture ?? cubes[0]?.texture ?? cubeFallback, u[POINT_SAMPLERS[i]]);
             }
+            bind(13,gl.TEXTURE_2D,sunDepth ?? dummyDepth,u.uSunRaw);
+            const previousSampler = gl.getParameter(gl.SAMPLER_BINDING);
+            gl.bindSampler(13,depthSampler(gl));
             gl.activeTexture(gl.TEXTURE0);
             gl.uniformMatrix4fv(u.uInverse, false, inverse);
             if (sun) gl.uniformMatrix4fv(u.uSunMatrix, false, sun.matrix);
             gl.uniform1f(u.uSunStrength, sun ? sunStrength : 0);
             gl.uniform1f(u.uSunTexel, 1 / (sunSize ?? 1));
             gl.uniform1f(u.uShadowSoftness, shadowSoftness);
+            gl.uniform1f(u.uContactStrength,contactStrength);
             gl.uniform1i(u.uHasBake, useBake);
             gl.uniform2i(u.uMapSize, map.width ?? 0, map.height ?? 0);
             gl.uniform1i(u.uCount, lights.length);
@@ -494,6 +553,7 @@ export function createLighting() {
             gl.enableVertexAttribArray(program.attribute.aPosition);
             gl.vertexAttribPointer(program.attribute.aPosition, 2, gl.FLOAT, false, 0, 0);
             gl.drawArrays(gl.TRIANGLES, 0, 3);
+            gl.bindSampler(13,previousSampler);
             gl.disableVertexAttribArray(program.attribute.aPosition);
             if (depthTest) gl.enable(gl.DEPTH_TEST);
             gl.depthMask(depthWrite);
@@ -502,14 +562,9 @@ export function createLighting() {
         bindSprite(gl, uniform) {
             gl.uniform1f(uniform.uLLStrength, sun ? sunStrength * .62 : 0);
             if (!sun) return;
-            if (!rawDepthSampler) {
-                rawDepthSampler = gl.createSampler();
-                gl.samplerParameteri(rawDepthSampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-                gl.samplerParameteri(rawDepthSampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-            }
             gl.activeTexture(gl.TEXTURE0 + 14);
             gl.bindTexture(gl.TEXTURE_2D, sunDepth);
-            gl.bindSampler(14, rawDepthSampler);
+            gl.bindSampler(14,depthSampler(gl));
             gl.activeTexture(gl.TEXTURE0);
             gl.uniform1i(uniform.uLLDepth, 14);
             gl.uniform1f(uniform.uLLTexel, shadowSoftness * 2.7 / sunSize);
@@ -517,7 +572,7 @@ export function createLighting() {
         },
         free(gl) {
             fixtureRenderer.free(gl);
-            bodyInstances = [];
+            bodyInstances = glowInstances = [];
             if (rawDepthSampler) {
                 gl.bindSampler(14, null);
                 gl.deleteSampler(rawDepthSampler);

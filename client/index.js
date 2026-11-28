@@ -177,10 +177,13 @@ export default function init(options, api) {
             }
             const night = Math.max(0, -Math.sin((time - 6) * Math.PI / 12));
             const amount = night * sky;
+            const elevation = Math.sin((time-6)*Math.PI/12);
+            const warm = Math.max(0,1-Math.abs(elevation-.13)/.35)*sky;
             return {
                 direction: animatedDirection,
                 ambient: Array.from(original.ambient, (value, i) => Math.max(floor,value * (1 - amount * [.67, .59, .40][i]))),
-                diffuse: Array.from(original.diffuse, (value, i) => value * (1 - amount * [.86, .77, .53][i])),
+                diffuse: Array.from(original.diffuse, (value, i) => value * (1 - amount * [.86, .77, .53][i]) *
+                    (1+warm*[.10,-.12,-.31][i])),
             };
         },
         render(stage, ctx) {
@@ -213,7 +216,8 @@ export default function init(options, api) {
                 const shadowLight = animatedDirection && ctx.light
                     ? { ...ctx, light: { direction: animatedDirection } } : ctx;
                 lighting.begin(shadowLight, outdoors ? settings.shadows/100 : 0, active, daylight,
-                    settings.lamps/100,settings.shadow_softness/100);
+                    settings.lamps/100,settings.shadow_softness/100,
+                    settings.contact_shadows/100*(realtime ? 1 : .55),settings.fixture_glow/100);
             } else if (stage === 'models') {
                 lighting.apply(ctx);
             } else if (stage === 'end') {
@@ -243,6 +247,6 @@ export default function init(options, api) {
     api.graphics.registerPass({
         name: 'Living Light scene target',
         fragment: 'void main() { fragColor = texture(uTexture, vUv); }',
-        enabled: () => Boolean(settings.shadows || settings.lamps || settings.skills),
+        enabled: () => Boolean(settings.shadows || settings.lamps || settings.skills || settings.contact_shadows),
     });
 }

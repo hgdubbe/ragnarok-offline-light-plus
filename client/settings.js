@@ -9,13 +9,16 @@ const effects = {
     sun_moon: 'Sun and moon lighting',
     shadows: 'Sun and moon shadows',
     shadow_softness: 'Shadow softening',
+    contact_shadows: 'Contact shadows',
+    fixture_glow: 'Fixture glow',
     lamps: 'Fixture lighting',
     skills: 'Skill lighting',
     hour: 'Lighting hour',
 };
 const defaults = {
     indoor_day: 0, indoor_night: 0, outdoor_day: 0, outdoor_night: 0,
-    sun_moon: 60, shadows: 68, shadow_softness: 37, lamps: 65, skills: 75, hour: -1,
+    sun_moon: 60, shadows: 68, shadow_softness: 37, contact_shadows: 56, fixture_glow: 70,
+    lamps: 65, skills: 75, hour: -1,
 };
 const limits = key => key === 'hour' ? [-1,23] : [0,100];
 
