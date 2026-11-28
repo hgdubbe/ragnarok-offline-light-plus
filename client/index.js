@@ -1,9 +1,12 @@
 import { createLighting } from './shadows.js';
+import { zoneLight } from './emitters.js';
 
 const EFFECT_EVENT = 'ragnarok-living-light:skill-effect';
-const FIRE = new Set([10, 17, 18, 19, 80, 81, 82, 83]);
-const ICE = new Set([14, 15, 86, 87, 88, 89]);
-const ELECTRIC = new Set([20, 21, 84, 85]);
+const FIRE = new Set([17, 18, 19, 80, 81, 82, 83, 186, 2211, 2212, 2213, 2218]);
+const ICE = new Set([14, 15, 86, 87, 88, 89, 184, 2203, 2204, 2219]);
+const ELECTRIC = new Set([20, 21, 84, 85, 187, 2214, 2215, 2220]);
+const HOLY = new Set([24, 28, 29, 34, 70, 77, 79, 156, 189, 253, 254]);
+const ARCANE = new Set([11, 13, 190, 400]);
 
 const strength = (options, key, fallback) => {
     const value = Number(options?.[key] ?? fallback);
@@ -26,8 +29,12 @@ export function skillLight(skill, age) {
         return { color: [.48, .73, 1], radius: 15, power: 4.2 * primary + echo + afterglow };
     }
     if (age >= 480) return null;
-    const color = FIRE.has(skill) ? [1, .43, .13] : ICE.has(skill) ? [.32, .73, 1] : [.93, .79, .57];
-    return { color, radius: FIRE.has(skill) || ICE.has(skill) ? 10 : 7, power: 1.5 * (1 - age / 480) ** 2 };
+    const fade = (1 - age / 480) ** 2;
+    if (FIRE.has(skill)) return { color:[1,.43,.13], radius:11, power:2.4*fade };
+    if (ICE.has(skill)) return { color:[.32,.73,1], radius:10, power:1.8*fade };
+    if (HOLY.has(skill)) return { color:[1,.92,.64], radius:9, power:1.45*fade };
+    if (ARCANE.has(skill)) return { color:[.69,.35,1], radius:9, power:1.8*fade };
+    return null;
 }
 
 export function sunlightAt(direction, hour) {
@@ -63,6 +70,11 @@ export default function init(options, api) {
     };
     api.cleanup(() => { delete globalThis.roLivingLightTerrain; });
     const pulses = [];
+    const zones = new Map();
+    if (lamps) {
+        globalThis.roLivingLightFixtures = fixtures => lighting.setFixtures(fixtures);
+        api.cleanup(() => { delete globalThis.roLivingLightFixtures; });
+    }
     let outdoors = false;
     let pendingSelf;
 
@@ -79,7 +91,20 @@ export default function init(options, api) {
 
     const onEffect = ({ detail }) => {
         if (!lighting.ready) return;
-        const { skill, position, tick, target } = detail ?? {};
+        const { skill, position, tick, target, effect, phase } = detail ?? {};
+        if (phase === 'zone-off') {
+            zones.delete(target);
+            return;
+        }
+        if (phase === 'zone-on') {
+            const source = zoneLight(effect);
+            const world = worldPosition(position, source?.lift);
+            if (source && world) {
+                if (zones.size >= 192 && !zones.has(target)) zones.delete(zones.keys().next().value);
+                zones.set(target, { ...source, world });
+            }
+            return;
+        }
         if (!Number.isFinite(tick)) return;
         enqueue(skill, position, tick, target);
     };
@@ -89,7 +114,7 @@ export default function init(options, api) {
         api.on('combat:damage', ({ own, skill }) => {
             if (own && skill > 0 && !globalThis.roLivingLightSkillBridge) pendingSelf = skill;
         });
-        api.on('map:leave', () => { pulses.length = 0; pendingSelf = undefined; });
+        api.on('map:leave', () => { pulses.length = 0; zones.clear(); pendingSelf = undefined; });
         api.cleanup(() => {
             globalThis.removeEventListener(EFFECT_EVENT, onEffect);
             delete globalThis.roLivingLightSkillActive;
@@ -99,11 +124,13 @@ export default function init(options, api) {
     api.graphics.hook({
         name: 'Living Light',
         init(gl, map) {
-            outdoors = !(map.indoors ?? /(?:dun|cave|sewer|prison|abbey|^in_|_in\d*$)/i.test(map.name ?? ''));
+            const indoors = map.indoors || /(?:dun|cave|sewer|prison|abbey|^in_|_in\d*$|^prt_cas$|^new_\d+-2$)/i.test(map.name ?? '');
+            outdoors = !indoors;
             pulses.length = 0;
+            zones.clear();
             pendingSelf = undefined;
             originalDirection = animatedDirection = lastMinute = undefined;
-            lighting.init(gl, map, lamps, !realtime);
+            lighting.init(gl, { ...map, indoors }, lamps, !realtime);
             if (realtime && lighting.ready) {
                 globalThis.roLivingLightTerrain = { sprite: (gl, uniforms) => lighting.bindSprite(gl, uniforms) };
             }
@@ -137,9 +164,15 @@ export default function init(options, api) {
                     if (!flash) pulses.splice(i, 1);
                     else active.push({ ...flash, power: flash.power * skills, world: pulse.world });
                 }
+                for (const zone of zones.values()) {
+                    if (!ctx.player || Math.hypot(zone.world[0]-ctx.player[0], zone.world[2]-ctx.player[1]) > zone.radius+20) continue;
+                    active.push({ ...zone, power: zone.power * skills });
+                }
+                const phase = (clockHour() - 12) * Math.PI / 12;
+                const daylight = Math.max(0, Math.cos(phase));
                 const shadowLight = animatedDirection && ctx.light
                     ? { ...ctx, light: { direction: animatedDirection } } : ctx;
-                lighting.begin(shadowLight, outdoors ? sun : 0, active);
+                lighting.begin(shadowLight, outdoors ? sun : 0, active, daylight);
             } else if (stage === 'models') {
                 lighting.apply(ctx);
             }
@@ -149,6 +182,7 @@ export default function init(options, api) {
             lighting.free(gl);
             outdoors = false;
             pulses.length = 0;
+            zones.clear();
             pendingSelf = undefined;
         },
     });

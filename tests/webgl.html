@@ -117,12 +117,12 @@ const api = {
     cleanup(fn) { cleanups.push(fn); },
     graphics: { hook(newHook) { hook = newHook; }, registerPass() {} },
 };
-function setup(options, lights = []) {
+function setup(options, lights = [], extra = {}) {
     if (hook) hook.free(gl);
     cleanups.forEach(fn => fn());
     cleanups = [];
     init(options, api);
-    hook.init(gl, { ...map, lights });
+    hook.init(gl, { ...map, lights, ...extra });
 }
 
 function frameAt(tick, bake = false) {
@@ -173,6 +173,33 @@ frameAt(3100);
 result.flash = { target: pixel(8.5,6), player: pixel(5.5,5.5) };
 frameAt(3800);
 result.after = pixel(8.5,6);
+globalThis.dispatchEvent(new CustomEvent('ragnarok-living-light:skill-effect', {
+    detail: { phase:'zone-on', effect:25, target:42, position:[8,5.5,0] },
+}));
+frameAt(9000);
+result.firewall = pixel(8.5,6);
+frameAt(12000);
+result.firewallSteady = pixel(8.5,6);
+globalThis.dispatchEvent(new CustomEvent('ragnarok-living-light:skill-effect', {
+    detail: { phase:'zone-off', target:42 },
+}));
+frameAt(12016);
+result.firewallGone = pixel(8.5,6);
+
+const altitude = {
+    TYPE:{ WALKABLE:2, WATER:4 }, width:()=>12, height:()=>12,
+    cellType:()=>2, cellHeight:()=>0,
+};
+setup({shadows:0, lamps:100, skills:0}, [], {indoors:true, altitude});
+for (let i=0;i<7;i++) frameAt(13000+i*16);
+result.ceiling = pixel(5.5,6);
+
+setup({shadows:0, lamps:100, skills:0, hour:12}, [], {
+    indoors:true, altitude, fixtures:[{kind:'window',world:[2.1,-3,6]}],
+});
+for (let i=0;i<7;i++) frameAt(14000+i*16);
+result.window = pixel(2.5,6);
+
 globalThis.compileLightingTest = (vertex, fragment) => { gl.deleteProgram(program(vertex, fragment)); };
 globalThis.lightingResult = result;
 </script>

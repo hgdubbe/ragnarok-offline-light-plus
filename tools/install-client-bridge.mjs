@@ -1,8 +1,9 @@
 import { readFile, writeFile, mkdir, copyFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { fixtureModels, fixtureAnchors, windowPanes, groundWindowAnchors } from '../client/emitters.js';
 
-const marker = '/* Living Light client bridge 0.2 */';
+const marker = '/* Living Light client bridge 0.3.1 */';
 
 function replaceOnce(source, anchor, replacement) {
     const index = source.indexOf(anchor);
@@ -27,16 +28,66 @@ export function patchSkillAndMap(source) {
 
     source = replaceOnce(source, beforeSkill, beforeSkill +
         deliver('SkillEffect[a]?.effectId || SkillEffect[a]?.effectIdOnCaster',
-            'tl || EntityManager.get(Ge)?.position', 'el ?? Renderer.tick'));
+            'tl || EntityManager.get(SkillEffect[a].effectId ? Ge : ll)?.position', 'el ?? Renderer.tick'));
     source = replaceOnce(source, beforeHit, beforeHit +
         deliver('SkillEffect[a]?.hitEffectId', 'EntityManager.get(Ge)?.position', 'tl ?? Renderer.tick'));
+    const before = 'static spamSkillBeforeHit(a,Ge,tl,el){';
+    source = replaceOnce(source, before, before +
+        deliver('a === 84 && SkillEffect[a]?.beforeHitEffectId', 'EntityManager.get(Ge)?.position', 'tl ?? Renderer.tick'));
     source = replaceOnce(source, beforeMap, beforeMap + `
         indoors: DB.isIndoor(this.currentMap),
-        flameEffects: this.effects.filter(effect => [47, 690, 691, 696].includes(effect.id)).map(effect => ({
+        terrainFixtures: a.livingLightWindows,
+        flameEffects: this.effects.filter(effect => [47, 324, 690, 691, 696].includes(effect.id)).map(effect => ({
             id: effect.id, world: [effect.pos[0] + a.width, effect.pos[1] - 1, effect.pos[2] + a.height]
         })),
     `);
     return source;
+}
+
+function patchNativeEmitters(source) {
+    const wake = 'EffectManager.spam(sl)}static spamSkill(a,Ge,tl,el,ll){';
+    source = replaceOnce(source, wake, `EffectManager.spam(sl);
+        if (globalThis.roLivingLightSkillActive) dispatchEvent(new CustomEvent("ragnarok-living-light:skill-effect", {
+            detail: {phase:"zone-on", effect:il, target:el, position:sl.position}
+        }));
+    }static spamSkill(a,Ge,tl,el,ll){`);
+    source = replaceOnce(source, 'function onSkillDisapear(a){EffectManager.remove(null,a.AID);',
+        `function onSkillDisapear(a){
+            if (globalThis.roLivingLightSkillActive) dispatchEvent(new CustomEvent("ragnarok-living-light:skill-effect", {
+                detail: {phase:"zone-off", target:a.AID}
+            }));
+            EffectManager.remove(null,a.AID);`);
+    return replaceOnce(source, 'function onModelsComplete(a){Models_default.init(Renderer.getContext(),a)}',
+        'function onModelsComplete(a){Models_default.init(Renderer.getContext(),a);globalThis.roLivingLightFixtures?.(a.livingLightFixtures)}');
+}
+
+export function patchWorker(source) {
+    if (source.includes(marker)) return source;
+    const start = 'compileModels(e){let t,r,n,a,i;let s,o,c;let f;';
+    const ground = 'const a=e.compile(n.water.level,n.water.waveHeight);';
+    source = replaceOnce(source, ground, ground +
+        `a.livingLightWindows = (${groundWindowAnchors.toString()})(e,${JSON.stringify(windowPanes)},decodeName);`);
+    source = replaceOnce(source, start, start + `
+        const fixtureKinds = ${JSON.stringify(fixtureModels)};
+        const anchors = ${fixtureAnchors.toString()};
+        this._livingLightFixtures = [];
+    `);
+    source = replaceOnce(source, 'if(p&&p.has(g)){const r=e[t].box;', `
+        const fixture = e[t];
+        const kind = fixtureKinds[g];
+        s = null;
+        if (kind) {
+            const animated = fixture.hasAnimation?.();
+            const compiled = animated ? fixture.compileAtFrame(0) : fixture.compile();
+            this._livingLightFixtures.push(...anchors(g,kind,fixture.instances.length,compiled.meshes));
+            if (!animated) s = compiled;
+        }
+        if(p&&p.has(g)){const r=e[t].box;
+    `);
+    source = replaceOnce(source, 's=e[t].compile();o=s.meshes;', 's??=e[t].compile();o=s.meshes;');
+    source = replaceOnce(source, 'this.ondata("MAP_MODELS",{buffer:d,infos:l})',
+        'this.ondata("MAP_MODELS",{buffer:d,infos:l,livingLightFixtures:this._livingLightFixtures})');
+    return marker + '\n' + source;
 }
 
 function editShader(source, start, change) {
@@ -70,6 +121,25 @@ float llSpriteShade(vec3 position, float baked) {
 const escapeShader = code => JSON.stringify(code).slice(1, -1);
 
 function patchLighting(source) {
+    const ground = 'function render$14(a,Ge,tl,el,ll,il){';
+    source = replaceOnce(source, ground, `
+        function llDrawGroundDepth(gl, program) {
+            if (!_buffer$21 || !_textureAtlas) return;
+            const {aPosition,aTextureCoord}=program.attribute;
+            gl.bindBuffer(gl.ARRAY_BUFFER,_buffer$21);
+            gl.enableVertexAttribArray(aPosition);
+            gl.enableVertexAttribArray(aTextureCoord);
+            gl.vertexAttribPointer(aPosition,3,gl.FLOAT,false,48,0);
+            gl.vertexAttribPointer(aTextureCoord,2,gl.FLOAT,false,48,24);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindTexture(gl.TEXTURE_2D,_textureAtlas);
+            gl.drawArrays(gl.TRIANGLES,0,_vertCount$1);
+            gl.disableVertexAttribArray(aPosition);
+            gl.disableVertexAttribArray(aTextureCoord);
+        }
+    ` + ground);
+    source = replaceOnce(source, 'sl.drawModelsDepth=Ge=>Models_default.renderDepth(a,Ge);',
+        'sl.drawModelsDepth=Ge=>Models_default.renderDepth(a,Ge);sl.drawGroundDepth=Ge=>llDrawGroundDepth(a,Ge);');
     source = replaceOnce(source, 'a.uniform1i(nl.uLightMapUse,Map_default.lightmap)',
         'a.uniform1i(nl.uLightMapUse,Map_default.lightmap && !globalThis.roLivingLightTerrain)');
     source = replaceOnce(source, 'function getShadowFactor(a,Ge){if(!_shadowMap)return 1;',
@@ -96,29 +166,40 @@ function patchLighting(source) {
 
 export function patchClient(source) {
     if (source.includes(marker)) return source;
-    source = patchLighting(patchSkillAndMap(source));
+    source = patchLighting(patchNativeEmitters(patchSkillAndMap(source)));
     return marker + '\nglobalThis.roLivingLightSkillBridge = true;\n' + source;
 }
 
-async function install(web, backup) {
-    const file = join(web, 'Online.js');
-    const source = await readFile(file, 'utf8');
-    const patched = patchClient(source);
-    if (patched === source) {
+async function install(web, backup, clean) {
+    const changes = [];
+    for (const [name, patch] of [['Online.js', patchClient], ['ThreadEventHandler.js', patchWorker]]) {
+        const installed = await readFile(join(web,name),'utf8');
+        if (installed.startsWith(marker)) continue;
+        const source = installed.startsWith('/* Living Light client bridge') && clean
+            ? await readFile(join(clean,name),'utf8') : installed;
+        if (source.startsWith('/* Living Light client bridge')) throw new Error('Pass the unmodified 1.8.5 client directory when upgrading the bridge.');
+        const patched = patch(source);
+        changes.push([name,patched], [name+'.br',brotliCompressSync(patched,{params:{1:5}})], [name+'.gz',gzipSync(patched)]);
+    }
+    if (!changes.length) {
         console.log('Living Light bridge already installed.');
         return;
     }
     await mkdir(backup, { recursive: false });
-    const outputs = [
-        ['Online.js', patched],
-        ['Online.js.br', brotliCompressSync(patched, { params: { 1: 5 } })],
-        ['Online.js.gz', gzipSync(patched)],
-    ];
-    for (const [name] of outputs) await copyFile(join(web, name), join(backup, name));
-    for (const [name, bytes] of outputs) await writeFile(join(web, name + '.living-light'), bytes);
-    for (const [name] of outputs) await rename(join(web, name + '.living-light'), join(web, name));
+    for (const [name] of changes) await copyFile(join(web,name),join(backup,name));
+    for (const [name,bytes] of changes) await writeFile(join(web,name+'.living-light'),bytes);
+    const installed = [];
+    try {
+        for (const [name] of changes) {
+            await rename(join(web,name+'.living-light'),join(web,name));
+            installed.push(name);
+        }
+    } catch (error) {
+        for (const name of installed) await copyFile(join(backup,name),join(web,name));
+        throw error;
+    }
     console.log('Living Light bridge installed in ' + web);
-    console.log('Unmodified client files backed up in ' + backup);
+    console.log('Previous client files backed up in ' + backup);
 }
 
-if (process.argv[2] && process.argv[3]) await install(process.argv[2], process.argv[3]);
+if (process.argv[2] && process.argv[3]) await install(process.argv[2], process.argv[3], process.argv[4]);

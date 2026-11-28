@@ -1,0 +1,255 @@
+// Asset paths were checked against map placements in the installed client.
+// The worker calculates anchors from the same transformed vertices it draws.
+export const fixtureModels = Object.freeze({
+    '페이욘/양초.rsm': 'candle',
+    '흑마법사방/마법방_촛대1.rsm': 'candle',
+    '글래스트/글래스트_촛대1.rsm': 'candle',
+    '글래스트/중간촛대1.rsm': 'candle',
+    '글래스트/큰 촛대1.rsm': 'candle',
+    '라헬/촛대.rsm': 'candle',
+    '무명섬/촛대.rsm': 'candle',
+    '유노추가/유노_촛대.rsm': 'candle',
+    'prontera/prt_k_ojingtorch.rsm': 'torch',
+    '모로코/피라밋횃불.rsm': 'torch',
+    '페이욘/화로.rsm': 'brazier',
+    '해변마을/코모도화로.rsm': 'brazier',
+    '해변마을/항아리화로.rsm': 'brazier',
+    '중국/중국-화로.rsm': 'brazier',
+    '중국/중국-화로02.rsm': 'brazier',
+    '아인브로크/화로.rsm': 'brazier',
+    '아인브로크/화로2.rsm': 'brazier',
+    '지하감옥/지하감옥_화로1.rsm': 'brazier',
+    '내부소품/오크화로.rsm': 'brazier',
+    'malaya/화산화로.rsm': 'brazier',
+    'prontera/fireplace.rsm': 'fireplace',
+    '내부소품/벽난로1.rsm': 'fireplace',
+    '내부소품/모로크_벽난로.rsm': 'fireplace',
+    '사막도시/벽난로.rsm': 'fireplace',
+    '휘겔/휘겔_벽난로01.rsm': 'fireplace',
+    '라헬/샹들리에.rsm': 'chandelier',
+    '무명섬/샹들리에.rsm': 'chandelier',
+    '리히타르젠/샹들리에.rsm': 'chandelier',
+    '외부소품/가로등01.rsm': 'lamp',
+    '외부소품/벽가로등.rsm': 'lamp',
+    '프론테라/휘장가로등.rsm': 'lamp',
+    '라헬/가로등.rsm': 'lamp',
+    '라헬/가로등02.rsm': 'lamp',
+    '리히타르젠/가로등01.rsm': 'lamp',
+    '리히타르젠/가로등02.rsm': 'lamp',
+    '리히타르젠/가로등03.rsm': 'lamp',
+    '리히타르젠/가로등04.rsm': 'lamp',
+    '리히타르젠/가로등05.rsm': 'lamp',
+    '무명섬/가로등.rsm': 'lamp',
+    '무명섬/가로등02.rsm': 'lamp',
+    '유노추가/유노_가로등.rsm': 'lamp',
+    '일본/일본_등불.rsm': 'lamp',
+    '흑마법사방/마법방_등불1.rsm': 'lamp',
+    '해변마을/코모도램프.rsm': 'lamp',
+    'prontera/prt_k_window_1.rsm': 'window',
+    'prontera/prt_k_window_2.rsm': 'window',
+    'prontera/prt_k_window_3.rsm': 'window',
+    '타나토스/창문01.rsm': 'window',
+    '타나토스/창문02.rsm': 'window',
+});
+
+// Also embedded in the worker. The RSM compiler orders groups by node then
+// instance, with nine floats per vertex. Position Y decreases upwards.
+export function fixtureAnchors(file, kind, count, meshes) {
+    const result = [];
+    for (let index = 0; index < count; index++) {
+        const groups = [];
+        let top = Infinity, bottom = -Infinity;
+        for (let group = index; group < meshes.length; group += count) {
+            for (const mesh of Object.values(meshes[group])) {
+                groups.push(mesh);
+                for (let v = 1; v < mesh.length; v += 9) {
+                    top = Math.min(top, mesh[v]);
+                    bottom = Math.max(bottom, mesh[v]);
+                }
+            }
+        }
+        if (!Number.isFinite(top) || bottom - top < .015) continue;
+        const ratio = kind === 'fireplace' ? .78 : kind === 'window' ? .5 : kind === 'chandelier' ? .84 : kind === 'lamp' ? .16 : 0;
+        const height = top + (bottom - top) * ratio;
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        let closest = Infinity;
+        for (const mesh of groups) for (let v = 0; v < mesh.length; v += 9) {
+            const gap = Math.abs(mesh[v + 1] - height);
+            if (gap > closest + .035) continue;
+            if (gap < closest - .035) {
+                minX = Infinity; maxX = -Infinity; minZ = Infinity; maxZ = -Infinity;
+            }
+            closest = Math.min(closest, gap);
+            minX = Math.min(minX, mesh[v]); maxX = Math.max(maxX, mesh[v]);
+            minZ = Math.min(minZ, mesh[v + 2]); maxZ = Math.max(maxZ, mesh[v + 2]);
+        }
+        result.push({ file, kind, world: [(minX + maxX) / 2, height, (minZ + maxZ) / 2] });
+    }
+    return result;
+}
+
+// These atlases mix walls, bookshelves and windows. Match the pane center
+// in UV space so a bookshelf using the same texture does not become a lamp.
+export const windowPanes = Object.freeze({
+    '프론테라내부/prt_h_w_03.bmp': [[.13,.21],[.13,.72]],
+    '프론테라내부/prt_h_w_04.bmp': [[.13,.21],[.13,.66]],
+    '프론테라내부/prt_shop_wall02.bmp': [[.12,.35]],
+    '프론테라내부/prt_shop_wall03.bmp': [[.62,.35]],
+});
+
+export function groundWindowAnchors(ground, panes, decode) {
+    const { width, height, textures, tiles, surfaces } = ground;
+    const cols = Math.round(Math.sqrt(textures.length));
+    const rows = Math.ceil(Math.sqrt(textures.length));
+    const atlasWidth = 2 ** Math.ceil(Math.log2(cols*258));
+    const atlasHeight = 2 ** Math.ceil(Math.log2(rows*258));
+    const lookup = [];
+    for (let i=0;i<textures.length;i++) {
+        const name = decode(textures[i]).replaceAll(String.fromCharCode(92),'/').toLowerCase();
+        if (panes[name]) lookup[i] = panes[name].map(([u,v]) => [
+            ((i%cols)*258 + 1 + 256*u)/atlasWidth,
+            (Math.floor(i/cols)*258 + 1 + 256*v)/atlasHeight,
+        ]);
+    }
+    if (!lookup.length) return [];
+    const result = [];
+    function face(index, points, triangles) {
+        const tile = tiles[index];
+        const coords = tile && lookup[tile.texture];
+        if (!coords) return;
+        for (const [u,v] of coords) for (const [ia,ib,ic] of triangles) {
+            const [ua,va,ub,vb,uc,vc] = [tile['u'+ia],tile['v'+ia],tile['u'+ib],tile['v'+ib],tile['u'+ic],tile['v'+ic]];
+            const det = (vb-vc)*(ua-uc)+(uc-ub)*(va-vc);
+            if (Math.abs(det) < 1e-12) continue;
+            const a = ((vb-vc)*(u-uc)+(uc-ub)*(v-vc))/det;
+            const b = ((vc-va)*(u-uc)+(ua-uc)*(v-vc))/det;
+            const c = 1-a-b;
+            if (Math.min(a,b,c) < -1e-5) continue;
+            result.push({kind:'window', world:points[ia-1].map((value,j) => value*a+points[ib-1][j]*b+points[ic-1][j]*c)});
+            break;
+        }
+    }
+    for (let z=0;z<height;z++) for (let x=0;x<width;x++) {
+        const index=x+z*width, cell=surfaces[index], h=cell.height;
+        const x0=x*2,x1=x0+2,z0=z*2,z1=z0+2;
+        if (cell.tile_front >= 0 && z+1 < height && lookup[tiles[cell.tile_front]?.texture]) {
+            const next=surfaces[index+width].height;
+            face(cell.tile_front,[[x0,h[2],z1],[x1,h[3],z1],[x0,next[0],z1],[x1,next[1],z1]],[[3,2,4],[3,2,1]]);
+        }
+        if (cell.tile_right >= 0 && x+1 < width && lookup[tiles[cell.tile_right]?.texture]) {
+            const next=surfaces[index+1].height;
+            face(cell.tile_right,[[x1,h[3],z1],[x1,h[1],z0],[x1,next[2],z1],[x1,next[0],z0]],[[2,1,4],[4,3,1]]);
+        }
+    }
+    return result;
+}
+
+const fixtureLight = {
+    candle:     { color:[1,.55,.23], radius:7, power:3.6, rise:.32, clearance:.16, flicker:.12 },
+    torch:      { color:[1,.48,.17], radius:11, power:3.8, rise:.33, clearance:.35, flicker:.14 },
+    brazier:    { color:[1,.46,.14], radius:13, power:4.1, rise:.42, clearance:.48, flicker:.16 },
+    fireplace:  { color:[1,.43,.14], radius:11, power:3.5, rise:.10, clearance:.45, flicker:.13 },
+    lamp:       { color:[1,.80,.51], radius:12, power:3.2, rise:0, clearance:.7, flicker:.025 },
+    chandelier: { color:[1,.70,.37], radius:14, power:3.3, rise:.13, clearance:.6, flicker:.06 },
+    window:     { color:[.71,.84,1], radius:13, power:2.5, rise:0, clearance:.30, flicker:0 },
+};
+const mapEffectColors = {
+    47: [1,.58,.22], 324: [.54,.89,.41], 690: [1,.26,.13], 691: [.42,1,.34], 696: [.77,.34,1],
+};
+const zoneProfiles = {
+    25: { color:[1,.41,.14], radius:8, power:2.3, lift:.8 },       // Firewall
+    74: { color:[.39,.73,1], radius:6, power:1.1, lift:1.1 },    // Ice Wall
+    138: { color:[1,.46,.15], radius:9, power:2.1, lift:1.1 },   // Fire Pillar
+    318: { color:[1,.82,.42], radius:8, power:1.7, lift:1.1 },   // Magnus Exorcismus
+    319: { color:[.65,1,.55], radius:7, power:1.2, lift:1 },      // Sanctuary
+};
+export const zoneLight = effect => zoneProfiles[effect] ?? null;
+
+const isFloor = (altitude, x, z) => {
+    if (!altitude || x < 0 || z < 0 || x >= altitude.width() || z >= altitude.height()) return false;
+    const type = altitude.cellType(x,z);
+    return Boolean((type & altitude.TYPE.WALKABLE) && !(type & altitude.TYPE.WATER));
+};
+
+function towardFloor(world, altitude) {
+    let nearest, distance = Infinity;
+    for (let z = Math.floor(world[2])-3; z <= Math.floor(world[2])+3; z++) {
+        for (let x = Math.floor(world[0])-3; x <= Math.floor(world[0])+3; x++) {
+            if (!isFloor(altitude,x,z)) continue;
+            const dx = x+.5-world[0], dz = z+.5-world[2];
+            const gap = Math.hypot(dx,dz);
+            if (gap > .18 && gap < distance) { nearest = [dx,dz]; distance = gap; }
+        }
+    }
+    if (!nearest) return null;
+    return [world[0]+nearest[0]+.45*nearest[0]/distance, world[1], world[2]+nearest[1]+.45*nearest[1]/distance];
+}
+
+export function mapSources(map) {
+    const fixtures = [];
+    for (const { kind, world } of map.fixtures ?? []) {
+        const profile = fixtureLight[kind];
+        if (!profile || !world?.every(Number.isFinite) || (kind === 'window' && !map.indoors)) continue;
+        let anchor = [world[0], world[1] - profile.rise, world[2]];
+        if (kind === 'window' || kind === 'fireplace') anchor = towardFloor(anchor, map.altitude);
+        if (anchor) fixtures.push({ ...profile, kind, world:anchor });
+    }
+    const authored = (map.lights ?? []).flatMap(({ world, rgb, radius }) => {
+        if (!world?.every(Number.isFinite) || !rgb?.every(Number.isFinite) || !(radius > 0) || !rgb.some(v => v > 0)) return [];
+        return [{ world, color:rgb, radius:Math.max(1.5,Math.min(44,radius)), power:2.8, flicker:.08 }];
+    });
+    const distance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+    const effects = (map.flameEffects ?? []).flatMap(({ id, world }) => {
+        const color = mapEffectColors[id];
+        if (!color || !world?.every(Number.isFinite)) return [];
+        const existing = fixtures.find(lamp => distance(world,lamp.world) < 1.6);
+        if (existing) {
+            if (id !== 47) existing.color = color;
+            return [];
+        }
+        return [{ kind:'flame', world, color, radius:id === 324 ? 5 : 9, power:3, flicker:.14, clearance:.3 }];
+    });
+    return [...fixtures, ...effects, ...authored.filter(lamp =>
+        !fixtures.some(fixture => distance(fixture.world,lamp.world) < 1.6) &&
+        !effects.some(effect => distance(effect.world,lamp.world) < 1.6))];
+}
+
+// A lamp across a solid wall does not count as a source for this room.
+export function roomReaches(altitude, player, world) {
+    if (!altitude || !player) return true;
+    const [x,z] = player;
+    const dx = world[0]-x-.5, dz = world[2]-z-.5;
+    const steps = Math.ceil(Math.hypot(dx,dz));
+    let blocked = 0;
+    for (let step=1;step<steps-1;step++) {
+        const t = step/steps;
+        if (isFloor(altitude,Math.floor(x+.5+dx*t),Math.floor(z+.5+dz*t))) blocked = 0;
+        else if (++blocked === 2) return false;
+    }
+    return true;
+}
+
+export function roomCeiling(altitude, player) {
+    if (!player) return null;
+    const [px,pz] = player.map(Math.floor);
+    if (!isFloor(altitude,px,pz)) return null;
+    const cells = [[px,pz]];
+    const seen = new Set([px+','+pz]);
+    const height = altitude.cellHeight(px,pz);
+    let sumX=0, sumZ=0;
+    for (let i=0;i<cells.length;i++) {
+        const [x,z] = cells[i];
+        sumX+=x; sumZ+=z;
+        for (const [nx,nz] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]) {
+            const key=nx+','+nz;
+            if (seen.has(key) || Math.abs(nx-px)>10 || Math.abs(nz-pz)>10) continue;
+            if (!isFloor(altitude,nx,nz) || Math.abs(altitude.cellHeight(nx,nz)-height) > .8) continue;
+            seen.add(key);
+            cells.push([nx,nz]);
+        }
+    }
+    if (cells.length < 9) return null;
+    const mx=sumX/cells.length, mz=sumZ/cells.length;
+    const [x,z] = cells.reduce((best,cell) => Math.hypot(cell[0]-mx,cell[1]-mz) < Math.hypot(best[0]-mx,best[1]-mz) ? cell : best);
+    return { kind:'ceiling', world:[x+.5,-altitude.cellHeight(x,z)-4.5,z+.5], radius:13, color:[1,.85,.67], power:1.25, flicker:0 };
+}

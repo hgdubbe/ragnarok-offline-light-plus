@@ -1,5 +1,6 @@
 import SceneCopy from './scene-copy.js';
 import { invert } from './matrix.js';
+import { mapSources, roomCeiling, roomReaches } from './emitters.js';
 
 const SUN_SIZE = 4096;
 const SUN_EXTENT = 48;
@@ -22,17 +23,21 @@ in vec3 aPosition;
 in vec2 aTextureCoord;
 uniform mat4 uLightMatrix;
 out vec2 vUv;
+out vec3 vCaster;
 void main() {
     vUv = aTextureCoord;
+    vCaster = aPosition;
     gl_Position = uLightMatrix * vec4(aPosition, 1.0);
 }`;
 
 const CASTER_FRAGMENT = `#version 300 es
 precision highp float;
 uniform sampler2D uDiffuse;
+uniform vec4 uEmitter;
 in vec2 vUv;
+in vec3 vCaster;
 void main() {
-    if (texture(uDiffuse, vUv).a < .5) discard;
+    if (texture(uDiffuse, vUv).a < .5 || distance(vCaster, uEmitter.xyz) < uEmitter.w) discard;
 }`;
 
 const SCREEN_VERTEX = `#version 300 es
@@ -222,34 +227,22 @@ function bakeCells(gl, map) {
     return texture;
 }
 
-function lampSources(map) {
-    const authored = (map.lights ?? []).flatMap(({ world, rgb, radius }) => {
-        if (!world?.every(Number.isFinite) || !rgb?.every(Number.isFinite) || !(radius > 0) || !rgb.some(value => value > 0)) return [];
-        return [{ world, color: rgb, radius: Math.max(1.5, Math.min(44, radius)) }];
-    });
-    const flameColors = { 47: [1, .58, .22], 690: [1, .26, .13], 691: [.42, 1, .34], 696: [.77, .34, 1] };
-    for (const { id, world } of map.flameEffects ?? []) {
-        if (!flameColors[id] || !world.every(Number.isFinite)) continue;
-        // Many torch effects already sit beside an authored light.
-        if (authored.some(lamp => Math.hypot(...world.map((value, i) => value - lamp.world[i])) < 1.6)) continue;
-        authored.push({ world, color: flameColors[id], radius: 7.5 });
-    }
-    return authored;
-}
-
 export function createLighting() {
-    let map, cells, ambientLamps, lampStrength, start;
+    let map, cells, ambientLamps, lampStrength, start, ceiling, ceilingCell, coveredRoom;
     let framebuffer, caster, program, quad, sunDepth, dummyDepth, cubeFallback, rawDepthSampler;
     let sun, sunSize, sunStrength, lights = [];
     const cubes = [];
+    const noEmitter = [0,0,0,0];
 
-    function drawDepth(ctx, texture, attachment, size, matrix) {
+    function drawDepth(ctx, texture, attachment, size, matrix, source) {
         const { gl } = ctx;
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, attachment, texture, 0);
         if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return false;
         gl.viewport(0, 0, size, size);
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.uniformMatrix4fv(caster.uniform.uLightMatrix, false, matrix);
+        gl.uniform4fv(caster.uniform.uEmitter, source ? [...source.world, source.clearance ?? 0] : noEmitter);
+        if (source) ctx.drawGroundDepth?.(caster);
         ctx.drawModelsDepth(caster);
         return true;
     }
@@ -257,14 +250,22 @@ export function createLighting() {
     return {
         get ready() { return Boolean(map); },
         init(gl, data, lamps, useBake) {
-            map = typeof gl.texStorage2D === 'function' ? data : null;
+            map = typeof gl.texStorage2D === 'function'
+                ? { ...data, fixtures: [...(data.terrainFixtures ?? []), ...(data.fixtures ?? [])] }
+                : null;
             if (!map) return;
             cells = useBake ? bakeCells(gl, map) : null;
-            ambientLamps = lamps ? lampSources(map) : [];
+            ambientLamps = lamps ? mapSources(map) : [];
             lampStrength = lamps;
             start = undefined;
         },
-        begin(ctx, strength, flashes) {
+        setFixtures(fixtures) {
+            if (!map || !lampStrength || !Array.isArray(fixtures)) return;
+            map.fixtures = [...(map.terrainFixtures ?? []), ...fixtures];
+            ambientLamps = mapSources(map);
+            ceilingCell = null;
+        },
+        begin(ctx, strength, flashes, daylight = 1) {
             if (!map) return;
             const { gl, tick, light } = ctx;
             start ??= tick;
@@ -273,8 +274,21 @@ export function createLighting() {
             const center = player && [player[0] + .5, -player[2], player[1] + .5];
             const distance = lamp => center ? Math.hypot(lamp.world[0] - center[0], lamp.world[2] - center[2]) : Infinity;
             const nearby = ambientLamps
-                .filter(lamp => distance(lamp) < lamp.radius + 38)
-                .sort((a, b) => distance(a) - a.radius * .35 - distance(b) + b.radius * .35);
+                .filter(lamp => distance(lamp) < lamp.radius + 24)
+                .sort((a, b) => (distance(a) - a.radius * .2 - (a.kind ? 3 : 0)) -
+                    (distance(b) - b.radius * .2 - (b.kind ? 3 : 0)));
+            if (lampStrength && map.indoors && player) {
+                const cell = Math.floor(player[0]) + ',' + Math.floor(player[1]) + ',' + (daylight > .2);
+                if (cell !== ceilingCell) {
+                    ceilingCell = cell;
+                    coveredRoom = nearby.some(lamp => distance(lamp) < lamp.radius * .86 &&
+                        (lamp.kind !== 'window' || daylight > .2) && roomReaches(map.altitude, player, lamp.world));
+                    if (!coveredRoom && (!ceiling || distance(ceiling) > 7 || !roomReaches(map.altitude, player, ceiling.world))) {
+                        ceiling = roomCeiling(map.altitude, player);
+                    }
+                }
+                if (!coveredRoom && ceiling) nearby.unshift(ceiling);
+            }
             const shadowed = nearby.slice(0, SHADOWED_LAMPS);
             const direction = light?.direction;
             const canShadow = strength > 0 && center && direction?.every(Number.isFinite) && direction[1] < -.05;
@@ -323,19 +337,23 @@ export function createLighting() {
                 }
                 // Amortize first-time cubemap creation over frames.
                 if (work && drawDepth(ctx, work.texture, gl.TEXTURE_CUBE_MAP_POSITIVE_X + work.face,
-                    POINT_SIZE, pointMatrix(work.lamp, work.face))) work.face++;
+                    POINT_SIZE, pointMatrix(work.lamp, work.face), work.lamp)) work.face++;
                 if (culling) gl.enable(gl.CULL_FACE);
                 if (!depthTest) gl.disable(gl.DEPTH_TEST);
                 gl.depthMask(depthWrite);
                 ctx.restoreTarget();
             }
 
-            lights = flashes.sort((a, b) => b.power - a.power).slice(0, MAX_FLASHES).map(flash => ({ ...flash, slot: -1 }));
+            const influence = flash => center ? flash.power / (1 + distance(flash) / flash.radius) : flash.power;
+            lights = flashes.sort((a, b) => influence(b) - influence(a)).slice(0, MAX_FLASHES)
+                .map(flash => ({ ...flash, slot: -1 }));
             for (const lamp of shadowed) {
                 const phase = lamp.world[0] * 4.3 + lamp.world[2] * 3.1;
-                const pulse = .91 + .06 * Math.sin(tick * .0037 + phase) + .03 * Math.sin(tick * .0079 + phase);
+                const pulse = 1 + lamp.flicker * (.65 * Math.sin(tick * .0037 + phase) + .35 * Math.sin(tick * .0079 + phase));
+                const daylightScale = lamp.kind === 'window' ? .07 + .93 * daylight
+                    : !map.indoors && lamp.kind === 'lamp' ? 1 - .72 * daylight : 1;
                 const slot = cubes.findIndex(cube => cube.lamp === lamp && cube.face === 6);
-                lights.push({ ...lamp, power: 2.8 * lampStrength * pulse, slot });
+                lights.push({ ...lamp, power: lamp.power * lampStrength * pulse * daylightScale, slot });
             }
         },
         apply(ctx) {
@@ -430,6 +448,7 @@ export function createLighting() {
             SceneCopy.free(gl);
             map = cells = framebuffer = caster = program = quad = sunDepth = dummyDepth = cubeFallback = sun = sunSize = null;
             cubes.length = 0;
+            ceiling = ceilingCell = null;
             lights = [];
         },
     };

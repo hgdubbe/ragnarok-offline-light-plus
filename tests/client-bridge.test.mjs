@@ -13,6 +13,7 @@ test('release bridge emits scheduled target and ground positions and is idempote
         class Effects {
             static spamSkill(a,Ge,tl,el,ll){}
             static spamSkillHit(a,Ge,tl,el){}
+            static spamSkillBeforeHit(a,Ge,tl,el){}
         }
         function mapReady() { MapHooks_default.mapReady(Ge,{name:stripMapExtension(this.currentMap),}); }
         Effects.spamSkill(20, 3, null, 450, 30);
@@ -21,7 +22,7 @@ test('release bridge emits scheduled target and ground positions and is idempote
         return events;
     `;
     const patched = patchSkillAndMap(fixture);
-    assert.equal(patchClient("/* Living Light client bridge 0.2 */"), "/* Living Light client bridge 0.2 */");
+    assert.equal(patchClient("/* Living Light client bridge 0.3.1 */"), "/* Living Light client bridge 0.3.1 */");
     assert.throws(() => patchClient('unknown bundle'), /Unsupported client bundle/);
     assert.deepEqual(Function(patched)(), [
         { skill: 20, target: 3, position: [3, 7, 4], tick: 450 },

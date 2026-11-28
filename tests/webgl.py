@@ -43,6 +43,11 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         flash = samples["flash"]
         assert flash["target"][2] > flash["target"][0] + 15
         assert flash["target"][2] > flash["player"][2] + 20
+        assert samples["firewall"][0] > samples["firewall"][2] + 15
+        assert samples["firewall"] == samples["firewallSteady"]
+        assert samples["firewallGone"] == samples["before"]
+        assert samples["ceiling"][0] > 125
+        assert samples["window"][2] > samples["window"][0] + 10
         if len(sys.argv) > 1:
             bundle = Path(sys.argv[1]).read_text(encoding="utf-8")
             pairs = []
