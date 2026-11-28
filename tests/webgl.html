@@ -95,15 +95,19 @@ function restore() {
     gl.viewport(0, 0, 240, 240);
 }
 
+let terrainWall = false;
+function drawTestWall(p) {
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, white);
+    draw(p, wall);
+}
+
 const ctx = {
     gl, tick: 1000, projection, modelView: identity, player: [5.5, 5.5, 0],
     light: { direction: [.6, -.8, 0] }, lightmap: false, restoreTarget: restore,
     createProgram: program,
-    drawModelsDepth(p) {
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, white);
-        draw(p, wall);
-    },
+    drawModelsDepth(p) { if (!terrainWall) drawTestWall(p); },
+    drawGroundDepth(p) { if (terrainWall) drawTestWall(p); },
 };
 const map = {
     name: 'test', width: 6, height: 6, cellLight: new Float32Array(Array.from({ length: 36 }, () => [.25,.25,.75,.75]).flat()),
@@ -158,6 +162,7 @@ ctx.light.direction = [-.6, -.8, 0];
 frameAt(1032);
 result.reversed = { blocked: pixel(7,6), lit: pixel(5,6) };
 
+terrainWall = true;
 setup({ shadows: 0, lamps: 100, skills: 0 }, [{ world: [9, -1.8, 6], rgb: [1,.47,.14], radius: 9 }]);
 for (let i = 0; i < 7; i++) frameAt(2000 + i * 16);
 result.lamp = { blocked: pixel(4.25,6), lit: pixel(8.75,6), away: pixel(9,1.5) };
