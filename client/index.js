@@ -1,6 +1,7 @@
 import { createLighting } from './shadows.js';
 import { zoneLight } from './emitters.js';
 import { appendSparks } from './electricity.js';
+import { ambientFloor, lightingSettings } from './settings.js';
 
 const EFFECT_EVENT = 'ragnarok-living-light:skill-effect';
 const FIRE = new Set([
@@ -17,11 +18,6 @@ const HOLY = new Set([
     24,28,29,34,70,77,79,156,189,253,254,2038,2040,2321,5241,5247,5250,5262,5263,5264,
 ]);
 const ARCANE = new Set([11, 13, 190, 400]);
-
-const strength = (options, key, fallback) => {
-    const value = Number(options?.[key] ?? fallback);
-    return Number.isFinite(value) ? Math.min(1, Math.max(0, value / 100)) : fallback / 100;
-};
 
 export function worldPosition(position, lift = 0) {
     if (!position || position.length < 3 || !Array.from(position).slice(0, 3).every(Number.isFinite)) return null;
@@ -63,18 +59,14 @@ export function sunlightAt(direction, hour) {
 }
 
 export default function init(options, api) {
-    const sky = strength(options, 'sun_moon', 60);
-    const sun = strength(options, 'shadows', 68);
-    const lamps = strength(options, 'lamps', 65);
-    const skills = strength(options, 'skills', 75);
-    const hour = Number(options?.hour ?? -1);
+    const settings = lightingSettings(api,options);
     const lighting = createLighting();
     const realtime = options?.realtime_only !== false && Boolean(globalThis.roLivingLightSkillBridge);
     let originalDirection;
     let animatedDirection;
     let lastMinute;
     const clockHour = () => {
-        if (hour >= 0) return hour;
+        if (settings.hour >= 0) return settings.hour;
         const now = new Date();
         return now.getHours() + now.getMinutes() / 60;
     };
@@ -90,10 +82,8 @@ export default function init(options, api) {
         charges.clear();
         pendingSelf = undefined;
     };
-    if (lamps) {
-        globalThis.roLivingLightFixtures = fixtures => lighting.setFixtures(fixtures);
-        api.cleanup(() => { delete globalThis.roLivingLightFixtures; });
-    }
+    globalThis.roLivingLightFixtures = fixtures => lighting.setFixtures(fixtures);
+    api.cleanup(() => { delete globalThis.roLivingLightFixtures; });
     const enqueue = (skill, position, tick, target) => {
         const world = worldPosition(position, ELECTRIC.has(skill) ? 2.5 : 1.1);
         if (!world || !skillLight(skill, 0)) return;
@@ -143,18 +133,16 @@ export default function init(options, api) {
         if (!Number.isFinite(tick)) return;
         enqueue(skill, position, tick, target);
     };
-    if (skills) {
-        globalThis.addEventListener(EFFECT_EVENT, onEffect);
-        globalThis.roLivingLightSkillActive = true;
-        api.on('combat:damage', ({ own, skill }) => {
-            if (own && skill > 0 && !globalThis.roLivingLightSkillBridge) pendingSelf = skill;
-        });
-        api.on('map:leave', clearEffects);
-        api.cleanup(() => {
-            globalThis.removeEventListener(EFFECT_EVENT, onEffect);
-            delete globalThis.roLivingLightSkillActive;
-        });
-    }
+    globalThis.addEventListener(EFFECT_EVENT, onEffect);
+    globalThis.roLivingLightSkillActive = true;
+    api.on('combat:damage', ({ own, skill }) => {
+        if (own && skill > 0 && !globalThis.roLivingLightSkillBridge) pendingSelf = skill;
+    });
+    api.on('map:leave', clearEffects);
+    api.cleanup(() => {
+        globalThis.removeEventListener(EFFECT_EVENT, onEffect);
+        delete globalThis.roLivingLightSkillActive;
+    });
 
     api.graphics.hook({
         name: 'Living Light',
@@ -163,22 +151,25 @@ export default function init(options, api) {
             outdoors = !indoors;
             clearEffects();
             originalDirection = animatedDirection = lastMinute = undefined;
-            lighting.init(gl, { ...map, indoors }, lamps, !realtime);
+            lighting.init(gl, { ...map, indoors }, !realtime);
             if (realtime && lighting.ready) {
                 globalThis.roLivingLightTerrain = { sprite: (gl, uniforms) => lighting.bindSprite(gl, uniforms) };
             }
         },
         light(original) {
             if (!original?.ambient || !original?.diffuse) return null;
+            const time = clockHour();
+            const floor = ambientFloor(settings,outdoors,time);
+            const lamps = settings.lamps/100;
             if (!outdoors) {
-                if (!realtime || !lamps) return null;
+                const localLighting = realtime ? lamps : 0;
+                if (!localLighting && !floor) return null;
                 return {
-                    ambient: Array.from(original.ambient,value=>value*(1-.62*lamps)),
-                    diffuse: Array.from(original.diffuse,value=>value*(1-.84*lamps)),
+                    ambient: Array.from(original.ambient,value=>Math.max(floor,value*(1-.62*localLighting))),
+                    diffuse: Array.from(original.diffuse,value=>value*(1-.84*localLighting)),
                 };
             }
-            if (!sky) return null;
-            const time = clockHour();
+            const sky = settings.sun_moon/100;
             if (realtime && (originalDirection !== original.direction || time !== lastMinute)) {
                 originalDirection = original.direction;
                 lastMinute = time;
@@ -188,11 +179,12 @@ export default function init(options, api) {
             const amount = night * sky;
             return {
                 direction: animatedDirection,
-                ambient: Array.from(original.ambient, (value, i) => value * (1 - amount * [.67, .59, .40][i])),
+                ambient: Array.from(original.ambient, (value, i) => Math.max(floor,value * (1 - amount * [.67, .59, .40][i]))),
                 diffuse: Array.from(original.diffuse, (value, i) => value * (1 - amount * [.86, .77, .53][i])),
             };
         },
         render(stage, ctx) {
+            const skills = settings.skills/100;
             if (stage === 'begin') {
                 if (pendingSelf) enqueue(pendingSelf, ctx.player, ctx.tick);
                 pendingSelf = undefined;
@@ -200,7 +192,7 @@ export default function init(options, api) {
                 for (const [target, charge] of charges) {
                     const age = ctx.tick-charge.tick;
                     if (age >= charge.duration) charges.delete(target);
-                    else if (age >= 0) active.push({
+                    else if (age >= 0 && skills) active.push({
                         world: [charge.world[0], charge.world[1]-1, charge.world[2]],
                         color: [.37,.68,1], radius: 4.5, power: skills*(.24+.64*age/charge.duration),
                     });
@@ -211,9 +203,9 @@ export default function init(options, api) {
                     if (age < 0) continue;
                     const flash = skillLight(pulse.skill, age);
                     if (!flash) pulses.splice(i, 1);
-                    else active.push({ ...flash, power: flash.power * skills, world: pulse.world });
+                    else if (skills) active.push({ ...flash, power: flash.power * skills, world: pulse.world });
                 }
-                for (const zone of zones.values()) {
+                if (skills) for (const zone of zones.values()) {
                     if (!ctx.player || Math.hypot(zone.world[0]-ctx.player[0], zone.world[2]-ctx.player[1]) > zone.radius+20) continue;
                     active.push({ ...zone, power: zone.power * skills });
                 }
@@ -221,16 +213,17 @@ export default function init(options, api) {
                 const daylight = Math.max(0, Math.cos(phase));
                 const shadowLight = animatedDirection && ctx.light
                     ? { ...ctx, light: { direction: animatedDirection } } : ctx;
-                lighting.begin(shadowLight, outdoors ? sun : 0, active, daylight);
+                lighting.begin(shadowLight, outdoors ? settings.shadows/100 : 0, active, daylight,
+                    settings.lamps/100,settings.shadow_softness/100);
             } else if (stage === 'models') {
                 lighting.apply(ctx);
             } else if (stage === 'end') {
                 const sparks = [];
                 const near = world => ctx.player && Math.hypot(world[0]-ctx.player[0],world[2]-ctx.player[1]) < 28;
-                for (const [target, charge] of charges) {
+                if (skills) for (const [target, charge] of charges) {
                     if (near(charge.world)) appendSparks(sparks,charge.world,ctx.tick-charge.tick,charge.duration,true,skills,target);
                 }
-                for (const {skill, world, tick, target} of pulses) {
+                if (skills) for (const {skill, world, tick, target} of pulses) {
                     if (ELECTRIC.has(skill) && near(world)) {
                         appendSparks(sparks,[world[0],world[1]+1.9,world[2]],ctx.tick-tick,510,false,skills,target ?? skill);
                     }
@@ -251,6 +244,6 @@ export default function init(options, api) {
     api.graphics.registerPass({
         name: 'Living Light scene target',
         fragment: 'void main() { fragColor = texture(uTexture, vUv); }',
-        enabled: () => Boolean(sun || lamps || skills),
+        enabled: () => Boolean(settings.shadows || settings.lamps || settings.skills),
     });
 }

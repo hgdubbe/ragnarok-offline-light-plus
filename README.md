@@ -1,5 +1,13 @@
 # Living Light
 
+Open **Escape → Living Light** to preview and save lighting changes in-game.
+Indoor and outdoor ambient minimums have independent day and night values,
+and blend at dawn and dusk. At 0% the map's own ambient light supplies the
+baseline. The panel also controls sun and moon lighting, shadow strength and
+softening, fixtures,
+skills, and the clock. These overrides are saved per client and server, and
+**Reset to mod settings** restores the defaults set in the Mods tab.
+
 The default mode replaces the map's baked ground lighting and baked sprite
 shading. Sun and moon lighting uses the map's authored azimuth as its noon
 reference and moves with the mod's hour setting. Switch off **Replace the

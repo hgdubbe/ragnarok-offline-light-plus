@@ -58,7 +58,7 @@ uniform highp sampler2D uDepth, uColor, uCells, uBaked;
 uniform highp sampler2DShadow uSun;
 uniform highp samplerCubeShadow ${POINT_SAMPLERS.join(', ')};
 uniform mat4 uInverse, uSunMatrix;
-uniform float uSunStrength, uSunTexel;
+uniform float uSunStrength, uSunTexel, uShadowSoftness;
 uniform bool uHasBake;
 uniform ivec2 uMapSize;
 uniform int uCount;
@@ -89,7 +89,7 @@ float sunVisibility(vec3 world, vec3 normal) {
     float visible = 0.0;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
-            vec2 offset = vec2(float(x), float(y)) * uSunTexel * 1.65;
+            vec2 offset = vec2(float(x), float(y)) * uSunTexel * 4.5 * uShadowSoftness;
             visible += texture(uSun, vec3(p.xy + offset, p.z - .00009));
         }
     }
@@ -97,13 +97,26 @@ float sunVisibility(vec3 world, vec3 normal) {
     return mix(visible / 9.0, 1.0, smoothstep(.40, .49, edge));
 }
 
-float pointVisibility(int slot, vec3 ray, float range) {
+float pointCompare(int slot, vec3 ray, float range) {
     float z = max(abs(ray.x), max(abs(ray.y), abs(ray.z)));
     if (z <= ${POINT_NEAR}) return 1.0;
     float reference = range / (range - ${POINT_NEAR}) * (1.0 - ${POINT_NEAR} / z);
     vec4 samplePoint = vec4(ray, reference);
     ${POINT_SAMPLERS.map((sampler, i) => `if (slot == ${i}) return texture(${sampler}, samplePoint);`).join(' ')}
     return 1.0;
+}
+
+float pointVisibility(int slot, vec3 ray, float range) {
+    float center = pointCompare(slot, ray, range);
+    float distance = length(ray);
+    if (uShadowSoftness <= 0.0 || distance <= ${POINT_NEAR}) return center;
+    vec3 direction = ray / distance;
+    vec3 axis = abs(direction.y) > .90 ? vec3(1,0,0) : vec3(0,1,0);
+    vec3 side = normalize(cross(direction,axis));
+    float spread = distance * .024 * uShadowSoftness;
+    vec3 x = side * spread, y = cross(direction,side) * spread;
+    return .36 * center + .16 * (pointCompare(slot,ray+x,range) + pointCompare(slot,ray-x,range) +
+        pointCompare(slot,ray+y,range) + pointCompare(slot,ray-y,range));
 }
 
 void main() {
@@ -230,9 +243,9 @@ function bakeCells(gl, map) {
 }
 
 export function createLighting() {
-    let map, cells, ambientLamps, lampStrength, start, ceiling, ceilingCell, coveredRoom, fixtureRoom, isIndoorFloor;
+    let map, cells, ambientLamps, start, ceiling, ceilingCell, coveredRoom, fixtureRoom, isIndoorFloor;
     let framebuffer, caster, program, quad, sunDepth, dummyDepth, cubeFallback, rawDepthSampler;
-    let sun, sunSize, sunStrength, lights = [];
+    let sun, sunSize, sunStrength, shadowSoftness, lights = [];
     const cubes = [];
     const fixtureRenderer = createFixtureRenderer();
     let bodyInstances = [];
@@ -253,36 +266,36 @@ export function createLighting() {
 
     return {
         get ready() { return Boolean(map); },
-        init(gl, data, lamps, useBake) {
+        init(gl, data, useBake) {
             map = typeof gl.texStorage2D === 'function'
                 ? { ...data, fixtures: [...(data.terrainFixtures ?? []), ...(data.fixtures ?? [])] }
                 : null;
             if (!map) return;
             cells = useBake ? bakeCells(gl, map) : null;
-            ambientLamps = lamps ? mapSources(map) : [];
-            lampStrength = lamps;
+            ambientLamps = mapSources(map);
             start = undefined;
             isIndoorFloor = indoorFloor(map);
         },
         setFixtures(fixtures) {
-            if (!map || !lampStrength || !Array.isArray(fixtures)) return;
+            if (!map || !Array.isArray(fixtures)) return;
             map.fixtures = [...(map.terrainFixtures ?? []), ...fixtures];
             ambientLamps = mapSources(map);
             ceilingCell = null;
         },
-        begin(ctx, strength, flashes, daylight = 1) {
+        begin(ctx, strength, flashes, daylight, lampStrength, softness) {
             if (!map) return;
             const { gl, tick, light } = ctx;
             start ??= tick;
             sunStrength = strength;
+            shadowSoftness = softness;
             const player = ctx.player;
             const center = player && [player[0] + .5, -player[2], player[1] + .5];
             const distance = lamp => center ? Math.hypot(lamp.world[0] - center[0], lamp.world[2] - center[2]) : Infinity;
             const rank = lamp => distance(lamp)-lamp.radius*.2-
                 (lamp.kind ? (map.indoors && lamp.kind !== 'window' ? 11 : 3) : 0);
-            const nearby = ambientLamps
+            const nearby = lampStrength ? ambientLamps
                 .filter(lamp => distance(lamp) < lamp.radius + 24)
-                .sort((a,b)=>rank(a)-rank(b));
+                .sort((a,b)=>rank(a)-rank(b)) : [];
             const inside = lampStrength && map.indoors && player && isIndoorFloor(Math.floor(player[0]),Math.floor(player[1]));
             if (inside) {
                 const cell = Math.floor(player[0]) + ',' + Math.floor(player[1]) + ',' + (daylight > .2);
@@ -427,6 +440,7 @@ export function createLighting() {
             if (sun) gl.uniformMatrix4fv(u.uSunMatrix, false, sun.matrix);
             gl.uniform1f(u.uSunStrength, sun ? sunStrength : 0);
             gl.uniform1f(u.uSunTexel, 1 / (sunSize ?? 1));
+            gl.uniform1f(u.uShadowSoftness, shadowSoftness);
             gl.uniform1i(u.uHasBake, useBake);
             gl.uniform2i(u.uMapSize, map.width ?? 0, map.height ?? 0);
             gl.uniform1i(u.uCount, lights.length);
@@ -463,7 +477,7 @@ export function createLighting() {
             gl.bindSampler(14, rawDepthSampler);
             gl.activeTexture(gl.TEXTURE0);
             gl.uniform1i(uniform.uLLDepth, 14);
-            gl.uniform1f(uniform.uLLTexel, 1 / sunSize);
+            gl.uniform1f(uniform.uLLTexel, shadowSoftness * 2.7 / sunSize);
             gl.uniformMatrix4fv(uniform.uLLMatrix, false, sun.matrix);
         },
         free(gl) {

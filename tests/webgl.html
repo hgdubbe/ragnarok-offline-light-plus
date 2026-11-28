@@ -162,11 +162,27 @@ result.baked = pixel(5,6);
 ctx.light.direction = [-.6, -.8, 0];
 frameAt(1032);
 result.reversed = { blocked: pixel(7,6), lit: pixel(5,6) };
+const sunEdge = [];
+ctx.light.direction = [.6,-.8,0];
+for (const shadow_softness of [0,100]) {
+    setup({shadows:100,lamps:0,skills:0,shadow_softness});
+    frameAt(1100);
+    sunEdge.push(Array.from({length:20},(_,i)=>pixel(3.25+i*.05,6)[0]));
+}
+result.sunSoftening = Math.max(...sunEdge[0].map((value,i)=>Math.abs(value-sunEdge[1][i])));
 
 terrainWall = true;
 setup({ shadows: 0, lamps: 100, skills: 0 }, [{ world: [9, -1.8, 6], rgb: [1,.47,.14], radius: 9 }]);
 for (let i = 0; i < 7; i++) frameAt(2000 + i * 16);
 result.lamp = { blocked: pixel(4.25,6), lit: pixel(8.75,6), away: pixel(9,1.5) };
+
+const edge = [];
+for (const shadow_softness of [0,100]) {
+    setup({shadows:0,lamps:100,skills:0,shadow_softness},[{world:[9,-1.8,6],rgb:[1,.47,.14],radius:16}]);
+    for (let i=0;i<7;i++) frameAt(2200+i*16);
+    edge.push(Array.from({length:24},(_,i)=>pixel(5.75,2.3+i*.05)[0]));
+}
+result.pointSoftening = Math.max(...edge[0].map((pixel,i)=>Math.abs(pixel-edge[1][i])));
 
 setup({ shadows: 0, lamps: 0, skills: 100 });
 frameAt(3000);

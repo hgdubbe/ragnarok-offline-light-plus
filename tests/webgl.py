@@ -14,6 +14,69 @@ class QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
+def check_settings(page, url):
+    def load():
+        page.goto(url + "/mod.json")
+        page.evaluate("""async () => {
+            const {default:init} = await import('/client/index.js');
+            const panel = document.body.appendChild(document.createElement('section'));
+            panel.hidden = true;
+            let hook;
+            init({lamps:0,sun_moon:0}, {
+                cleanup() {}, on() {},
+                preferences:{
+                    get(key, fallback) { return JSON.parse(localStorage.getItem(key)) ?? fallback; },
+                    set(key, value) { localStorage.setItem(key,JSON.stringify(value)); },
+                },
+                ui:{
+                    window() { return {body:panel, toggle() { panel.hidden = !panel.hidden; }}; },
+                    menuButton(spec) {
+                        const button = document.body.appendChild(document.createElement('button'));
+                        button.textContent = spec.title;
+                        button.onclick = spec.onClick;
+                    },
+                },
+                graphics:{ hook(spec) { hook = spec; }, registerPass() {} },
+            });
+            const gl = document.createElement('canvas').getContext('webgl2');
+            window.ambient = indoors => {
+                hook.init(gl,{indoors});
+                return hook.light({ambient:[.1,.2,.3],diffuse:[.5,.5,.5]}).ambient;
+            };
+        }""")
+        page.get_by_role("button", name="Living Light", exact=True).click()
+
+    values = {"Indoor day":80, "Indoor night":84, "Outdoor day":91, "Outdoor night":96, "Shadow softening":73}
+
+    def slider(label):
+        return page.get_by_role("slider", name=label, exact=True)
+
+    def change(label, value):
+        slider(label).evaluate("""(el,value) => {
+            el.value = value;
+            el.dispatchEvent(new Event('input'));
+            el.dispatchEvent(new Event('change'));
+        }""", value)
+
+    load()
+    slider("Indoor day").press("End")
+    assert slider("Indoor day").get_attribute("aria-valuetext") == "100%"
+    for label,value in values.items():
+        change(label,value)
+    for hour,indoor,outdoor in [(12,.80,.91),(0,.84,.96)]:
+        change("Lighting hour",hour)
+        assert page.evaluate("ambient(true)") == [indoor]*3
+        assert page.evaluate("ambient(false)") == [outdoor]*3
+    load()
+    for label,value in values.items():
+        assert slider(label).input_value() == str(value)
+    page.get_by_role("button", name="Reset to mod settings").click()
+    assert slider("Indoor day").input_value() == "0"
+    assert slider("Shadow softening").input_value() == "37"
+    assert page.evaluate("JSON.parse(localStorage.getItem('lighting'))") == {}
+    print("Lighting sliders apply immediately, persist after reload, and reset to mod defaults")
+
+
 root = Path(__file__).resolve().parent.parent
 with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -35,10 +98,12 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         assert samples["sun"]["blocked"][0] < 65 < samples["sun"]["lit"][0]
         assert abs(samples["baked"][0] - 46) <= 1
         assert samples["reversed"]["blocked"][0] < 65 < samples["reversed"]["lit"][0]
+        assert samples["sunSoftening"] >= 4
         lamp = samples["lamp"]
         assert lamp["lit"][0] > lamp["lit"][2] + 20
         assert abs(lamp["blocked"][0] - 110) <= 1
         assert lamp["away"][0] > 110
+        assert samples["pointSoftening"] >= 4
         assert samples["before"] == samples["after"]
         flash = samples["flash"]
         assert flash["target"][2] > flash["target"][0] + 15
@@ -77,5 +142,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
             for sources in pairs:
                 page.evaluate("sources => globalThis.compileLightingTest(...sources)", sources)
             print("Released client sprite programs compile and link")
+        settings_page = browser.new_page(viewport={"width": 375, "height": 600})
+        check_settings(settings_page, f"http://127.0.0.1:{server.server_port}")
         browser.close()
     server.shutdown()
