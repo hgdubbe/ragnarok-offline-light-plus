@@ -1,6 +1,6 @@
-# Living Light
+# Light+
 
-Open **Escape → Living Light** to preview and save lighting changes in-game.
+Open **Escape → Light+** to preview and save lighting changes in-game.
 Indoor and outdoor ambient minimums have independent day and night values,
 and blend at dawn and dusk. At 0% the map's own ambient light supplies the
 baseline. The panel also controls the sun and moon, shadow strength and
@@ -46,12 +46,13 @@ smoke or water do not automatically create light.
 
 Use the ZIP in **Settings → Mods → Install from file**, or extract it as
 `living-light` in the app's mods directory. Enable the mod and apply the change.
+The Mods list uses the folder ID `living-light` so existing settings carry over.
 When using Graphics+, set its shadows, contact occlusion and lamp glow to zero
 to avoid applying overlapping effects.
 
 The bridge in `tools/install-client-bridge.mjs` targets the Windows 1.8.5
 client release. With the game closed, pass the runtime `dist/Web` directory
-and a new backup directory. When upgrading an older Living Light bridge, pass
+and a new backup directory. When upgrading an older Light+ bridge, pass
 the unmodified 1.8.5 `dist/Web` as the third argument. The tool checks the
 release anchors and backs up the existing client and model worker before
 updating their plain and compressed copies. A

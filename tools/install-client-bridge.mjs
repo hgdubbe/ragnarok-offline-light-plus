@@ -207,7 +207,7 @@ async function install(web, backup, clean) {
         changes.push([name,patched], [name+'.br',brotliCompressSync(patched,{params:{1:5}})], [name+'.gz',gzipSync(patched)]);
     }
     if (!changes.length) {
-        console.log('Living Light bridge already installed.');
+        console.log('Light+ bridge already installed.');
         return;
     }
     await mkdir(backup, { recursive: false });
@@ -223,7 +223,7 @@ async function install(web, backup, clean) {
         for (const name of installed) await copyFile(join(backup,name),join(web,name));
         throw error;
     }
-    console.log('Living Light bridge installed in ' + web);
+    console.log('Light+ bridge installed in ' + web);
     console.log('Previous client files backed up in ' + backup);
 }
 

@@ -9,7 +9,7 @@ $version = (Get-Content -LiteralPath (Join-Path $source 'mod.json') -Raw | Conve
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version: $version" }
 
 New-Item -Path $OutputDirectory -ItemType Directory -Force | Out-Null
-$archive = Join-Path (Resolve-Path -LiteralPath $OutputDirectory).Path "living-light-$version.zip"
+$archive = Join-Path (Resolve-Path -LiteralPath $OutputDirectory).Path "light-plus-$version.zip"
 if (Test-Path -LiteralPath $archive) { throw "Release archive already exists: $archive" }
 
 $paths = 'mod.json','LICENSE','README.md','client','data','tools' | ForEach-Object { Join-Path $source $_ }

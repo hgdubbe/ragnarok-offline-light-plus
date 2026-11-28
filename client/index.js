@@ -145,7 +145,7 @@ export default function init(options, api) {
     });
 
     api.graphics.hook({
-        name: 'Living Light',
+        name: 'Light+',
         init(gl, map) {
             const indoors = map.indoors || /(?:dun|cave|sewer|prison|abbey|^in_|_in\d*$|^prt_cas$|^new_\d+-2$)/i.test(map.name ?? '');
             outdoors = !indoors;
@@ -245,7 +245,7 @@ export default function init(options, api) {
     // A map hook needs the client's texture-backed scene even when every other
     // post-process effect is disabled.
     api.graphics.registerPass({
-        name: 'Living Light scene target',
+        name: 'Light+ scene target',
         fragment: 'void main() { fragColor = texture(uTexture, vUv); }',
         enabled: () => Boolean(settings.shadows || settings.lamps || settings.skills || settings.contact_shadows),
     });

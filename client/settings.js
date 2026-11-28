@@ -42,7 +42,7 @@ export function lightingSettings(api, options) {
     const base = lightingOptions(options);
     const values = lightingOptions(api.preferences?.get(preference,null),base);
     if (!api.ui?.window || !api.ui.menuButton) return values;
-    const win = api.ui.window({id:'living-light',title:'Living Light',width:400,height:520});
+    const win = api.ui.window({id:'living-light',title:'Light+',width:400,height:520});
     const format = (key,value) => key === 'hour'
         ? value < 0 ? 'Local time' : String(Math.floor(value)).padStart(2,'0')+':00'
         : value+'%';
@@ -109,7 +109,7 @@ export function lightingSettings(api, options) {
         background:'esc_living_light_a.bmp',
         hover:'esc_living_light_b.bmp',
         down:'esc_living_light_c.bmp',
-        title:'Living Light',
+        title:'Light+',
         onClick:()=>win.toggle(),
     });
     return values;

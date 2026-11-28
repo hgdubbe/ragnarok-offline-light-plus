@@ -44,7 +44,7 @@ def check_settings(page, url):
                 return hook.light({ambient:[.1,.2,.3],diffuse:[.5,.5,.5]}).ambient;
             };
         }""")
-        page.get_by_role("button", name="Living Light", exact=True).click()
+        page.get_by_role("button", name="Light+", exact=True).click()
 
     values = {"Indoor day":80, "Indoor night":84, "Outdoor day":91, "Outdoor night":96,
               "Shadow softening":73, "Contact shadows":41, "Fixture glow":66}
