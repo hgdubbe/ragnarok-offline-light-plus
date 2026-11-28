@@ -11,7 +11,15 @@ test('window shafts follow the indoor side of the pane and require daylight', ()
     assert.equal(halo[5],5);
     assert.deepEqual(fixtureAtmosphere(pane,.1,0).map(shape => shape[5]),[5]);
     assert.deepEqual(fixtureAtmosphere({...pane,axis:1,world:[5,-3,4]},1,1)[0].slice(5,7),[6,1]);
-    assert.equal(visibleFixture({...pane,kind:'ceiling'},1)[5],4);
+    for (const kind of ['ceiling',undefined]) {
+        assert.equal(visibleFixture({...pane,kind},1),null);
+        assert.deepEqual(fixtureAtmosphere({...pane,kind},1,1),[]);
+    }
+    const lantern = {...pane,kind:'lantern',panel:[0,0,0,1,0,0,0,1,0]};
+    assert.equal(visibleFixture(lantern,1),null);
+    const [lanternHalo, paper] = fixtureAtmosphere(lantern,1,1);
+    assert.equal(lanternHalo[5],5);
+    assert.equal(paper.panel,lantern.panel);
 });
 
 test('electrical particles travel inward on charge and outward at impact', () => {

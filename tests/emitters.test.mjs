@@ -23,22 +23,23 @@ test('an empty enclosed room gets a ceiling emitter centered over floor', () => 
     assert.deepEqual(roomCeiling(altitude,[5,6,2]).world, [7.5,-6.5,8.5]);
 });
 
-test('only unmodeled overhead map lights above indoor floor get ceiling bodies', () => {
+test('Payon lanterns emit from their paper panels and replace the paired map light', () => {
+    const file = '내부소품/페이욘등.rsm';
+    assert.equal(fixtureModels[file], 'lantern');
+    const mesh = new Float32Array(918).fill(-20);
+    for (let i=0; i<36; i++) mesh.set([3+(i%2),-7+i%2,3+(i%2)],i*9);
+    const fixtures = fixtureAnchors(file,'lantern',1,[{1:mesh}],['frame.bmp','pe_r_02 copy.bmp']);
+    assert.deepEqual(fixtures[0].world,[3.5,-6.5,3.5]);
+    assert.equal(fixtures[0].panel.length,108);
     const lights = [
-        {world:[3.5,-6,3.5],rgb:[.7,.8,1],radius:12},
-        {world:[3.5,-1,4.5],rgb:[1,.8,.7],radius:5},
-        {world:[1.5,-6,3.5],rgb:[1,.8,.7],radius:12},
+        {world:[3.5,-12,3.5],rgb:[.7,.8,1],radius:12},
+        {world:[1.5,-6,3.5],rgb:[1,.8,.7],radius:4},
     ];
-    const altitude = {TYPE:{WALKABLE:2,WATER:4},width:()=>10,height:()=>10,cellType:()=>2,cellHeight:()=>0};
-    const map = {indoors:true, lights, altitude, width:5, cellTexture:new Int16Array(25),
-        textureNames:['wood.bmp','grass_01.bmp']};
-    map.cellTexture[5]=1;
-    const sources = mapSources(map);
-    assert.deepEqual(sources.map(source=>source.visualKind),['ceiling',undefined,undefined]);
-    assert.deepEqual(sources[0].visualOrigin,[3.5,-5,3.5]);
-    assert.deepEqual(sources[0].world,lights[0].world);
-    const modeled = mapSources({...map, fixtures:[{kind:'chandelier',world:[3.5,-4,3.5]}]});
-    assert.equal(modeled.filter(source=>source.visualKind).length,0);
+    const [lantern, accent] = mapSources({indoors:true,fixtures,lights});
+    assert.deepEqual(lantern.world,fixtures[0].world);
+    assert.ok(lantern.color[0] > lantern.color[2]);
+    assert.deepEqual(accent.world,lights[1].world);
+    assert.equal(accent.kind,undefined);
 });
 
 test('a Firewall zone uses a warm sustained profile and nonluminous effects have no profile', () => {

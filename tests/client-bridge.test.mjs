@@ -29,7 +29,7 @@ test('release bridge emits scheduled target and ground positions and is idempote
         return events;
     `;
     const patched = patchSkillAndMap(fixture);
-    assert.equal(patchClient("/* Living Light client bridge 0.5 */"), "/* Living Light client bridge 0.5 */");
+    assert.equal(patchClient("/* Living Light client bridge 0.6 */"), "/* Living Light client bridge 0.6 */");
     assert.throws(() => patchClient('unknown bundle'), /Unsupported client bundle/);
     assert.deepEqual(Function(patched)(), [
         { phase:'cast', skill:20, target:30, position:[30,7,4], tick:100, duration:600 },

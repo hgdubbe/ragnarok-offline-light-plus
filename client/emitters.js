@@ -4,6 +4,7 @@ import { additionalFixtures } from './fixture-catalog.js';
 // The worker calculates anchors from the same transformed vertices it draws.
 export const fixtureModels = Object.freeze({
     ...additionalFixtures,
+    '내부소품/페이욘등.rsm': 'lantern',
     '페이욘/양초.rsm': 'candle',
     '흑마법사방/마법방_촛대1.rsm': 'candle',
     '글래스트/글래스트_촛대1.rsm': 'candle',
@@ -57,12 +58,30 @@ export const fixtureModels = Object.freeze({
 
 // Also embedded in the worker. The RSM compiler orders groups by node then
 // instance, with nine floats per vertex. Position Y decreases upwards.
-export function fixtureAnchors(file, kind, count, meshes) {
+export function fixtureAnchors(file, kind, count, meshes, textures) {
     const result = [];
     for (let index = 0; index < count; index++) {
         const groups = [];
         let top = Infinity, bottom = -Infinity;
         for (let group = index; group < meshes.length; group += count) {
+            if (kind === 'lantern') {
+                const material = textures?.indexOf('pe_r_02 copy.bmp');
+                const mesh = meshes[group][material];
+                // The first 12 faces of this Payon material are the six paper panels.
+                if (mesh?.length !== 918) continue;
+                const panel = [];
+                const min = [Infinity,Infinity,Infinity], max = [-Infinity,-Infinity,-Infinity];
+                for (let v=0; v<12*27; v+=9) {
+                    for (let axis=0; axis<3; axis++) {
+                        const point = mesh[v+axis];
+                        panel.push(point);
+                        min[axis] = Math.min(min[axis],point);
+                        max[axis] = Math.max(max[axis],point);
+                    }
+                }
+                result.push({file,kind,panel,world:min.map((value,axis)=>(value+max[axis])*.5)});
+                continue;
+            }
             for (const mesh of Object.values(meshes[group])) {
                 groups.push(mesh);
                 for (let v = 1; v < mesh.length; v += 9) {
@@ -165,6 +184,7 @@ const fixtureLight = {
     brazier:    { color:[1,.46,.14], radius:13, power:4.1, rise:.42, clearance:.48, flicker:.16 },
     fireplace:  { color:[1,.43,.14], radius:11, power:3.5, rise:.10, clearance:.45, flicker:.13 },
     lamp:       { color:[1,.80,.51], radius:12, power:3.2, rise:0, clearance:.7, flicker:.025 },
+    lantern:    { color:[1,.79,.48], radius:15, power:3.9, rise:0, clearance:1.15, flicker:.035 },
     bonfire:    { color:[1,.48,.15], radius:14, power:4.1, rise:.48, clearance:.50, flicker:.19 },
     crystal:    { color:[.42,.75,1], radius:7, power:1.75, rise:.04, clearance:.35, flicker:.035 },
     lightstrip: { color:[.66,.83,1], radius:6, power:1.4, rise:.01, clearance:.20, flicker:.015, shadows:false },
@@ -223,29 +243,16 @@ function towardFloor(world, altitude) {
 
 export function mapSources(map) {
     const fixtures = [];
-    for (const { kind, world, axis } of map.fixtures ?? []) {
+    for (const { kind, world, axis, panel } of map.fixtures ?? []) {
         const profile = fixtureLight[kind];
         if (!profile || !world?.every(Number.isFinite) || (kind === 'window' && !map.indoors)) continue;
         let anchor = [world[0], world[1] - profile.rise, world[2]];
         if (kind === 'window' || kind === 'fireplace') anchor = towardFloor(anchor, map.altitude);
-        if (anchor) fixtures.push({ ...profile, kind, world:anchor, visualOrigin:world, axis });
+        if (anchor) fixtures.push({ ...profile, kind, world:anchor, visualOrigin:world, axis, panel });
     }
-    const interior = map.indoors && indoorFloor(map);
     const authored = (map.lights ?? []).flatMap(({ world, rgb, radius }) => {
         if (!world?.every(Number.isFinite) || !rgb?.every(Number.isFinite) || !(radius > 0) || !rgb.some(v => v > 0)) return [];
-        const source = { world, color:rgb, radius:Math.max(1.5,Math.min(44,radius)), power:2.8, flicker:.08 };
-        const [x,y,z] = world;
-        const cx = Math.floor(x), cz = Math.floor(z);
-        if (!interior || !isFloor(map.altitude,cx,cz) || !interior(cx,cz)) return [source];
-        const floor = -map.altitude.cellHeight(cx,cz);
-        const height = floor-y;
-        const hasFixture = fixtures.some(lamp => Math.hypot(lamp.world[0]-x,lamp.world[2]-z) < 1.5 &&
-            Math.abs(lamp.world[1]-y)<3);
-        if (height >= 3.4 && height <= 8.5 && !hasFixture) {
-            source.visualKind = 'ceiling';
-            source.visualOrigin = [x,Math.max(y,floor-5),z];
-        }
-        return [source];
+        return [{ world, color:rgb, radius:Math.max(1.5,Math.min(44,radius)), power:2.8, flicker:.08 }];
     });
     const distance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
     const effects = (map.flameEffects ?? []).flatMap(({ id, world }) => {
@@ -264,7 +271,9 @@ export function mapSources(map) {
         return [{ world, color:profile.slice(0,3), radius:profile[3], power:profile[4], flicker:.14, shadows:false }];
     });
     return [...fixtures, ...effects, ...authored.filter(lamp =>
-        !fixtures.some(fixture => distance(fixture.world,lamp.world) < 1.6) &&
+        !fixtures.some(fixture => distance(fixture.world,lamp.world) < 1.6 ||
+            fixture.kind === 'lantern' && Math.hypot(fixture.world[0]-lamp.world[0],fixture.world[2]-lamp.world[2]) < .65 &&
+            Math.abs(fixture.world[1]-lamp.world[1]) < 8) &&
         !effects.some(effect => effect.kind === 'flame' && distance(effect.world,lamp.world) < 1.6))];
 }
 

@@ -9,7 +9,7 @@ out vec2 vCorner;
 out vec3 vStyle, vTint;
 void main() {
     gl_Position = uProjection*uView*vec4(aPoint,1.0);
-    gl_Position.z -= .000025*float(aStyle.x == 3.0 || aStyle.x == 5.0)*gl_Position.w;
+    gl_Position.z -= .000025*float(aStyle.x == 3.0 || aStyle.x == 5.0 || aStyle.x == 8.0)*gl_Position.w;
     vCorner = aCorner;
     vStyle = aStyle;
     vTint = aTint;
@@ -42,13 +42,6 @@ void main() {
         float glass = 1.0-smoothstep(.83,1.0,max(q.x,q.y));
         float mullion = .70+.30*smoothstep(.019,.07,min(abs(p.x),abs(p.y+.22)));
         fragColor = vec4(mix(vTint,vec3(1.0,.98,.93),.68),glass*mullion*strength);
-    } else if (kind == 4) {
-        float radial = length(p);
-        float diffuser = 1.0-smoothstep(.79,.84,radial);
-        float core = 1.0-smoothstep(.25,.76,radial);
-        vec3 glass = mix(vTint,vec3(1.0,1.0,.97),.5+.5*core);
-        fragColor = vec4(mix(vec3(.30,.24,.18),glass,diffuser*strength),
-            1.0-smoothstep(.94,1.0,radial));
     } else if (kind == 5) {
         float fade = max(0.0,1.0-dot(p,p));
         fragColor = vec4(vTint, strength*fade*fade*fade);
@@ -61,6 +54,8 @@ void main() {
         float core = 1.0-smoothstep(.09,.51,abs(p.x));
         float edge = 1.0-smoothstep(.25,1.0,abs(p.x));
         fragColor = vec4(mix(vec3(.23,.59,1.0),vec3(.89,.97,1.0),core),strength*edge);
+    } else if (kind == 8) {
+        fragColor = vec4(mix(vTint,vec3(1.0,.98,.83),.62),strength);
     } else {
         float radial = length(vec2(p.x,p.y*1.25));
         float housing = 1.0-smoothstep(.87,.98,radial);
@@ -75,13 +70,13 @@ void main() {
 const shapes = {
     candle:[1,.13,.24], torch:[1,.28,.50], brazier:[1,.42,.61], fireplace:[1,.48,.56],
     flame:[1,.25,.48], bonfire:[1,.56,.78], forge:[1,.46,.58],
-    lamp:[2,.22,.28], chandelier:[4,.34,.25], ceiling:[4,.66,.30], crystal:[2,.30,.43],
+    lamp:[2,.22,.28], chandelier:[2,.34,.25], lantern:[2,.52,.55], crystal:[2,.30,.43],
     lightstrip:[2,.19,.17], window:[3,.30,.68],
 };
 
 export function visibleFixture(lamp, brightness) {
-    const shape = shapes[lamp.visualKind ?? lamp.kind];
-    if (!shape || lamp.nativeVisual || !(brightness > .02)) return null;
+    const shape = shapes[lamp.kind];
+    if (!shape || lamp.nativeVisual || lamp.kind === 'lantern' || lamp.kind === 'chandelier' || !(brightness > .02)) return null;
     const [kind,width,height] = shape;
     const base = lamp.visualOrigin ?? lamp.world;
     const world = kind === 1 ? [base[0],base[1]-height*.82,base[2]] : base;
@@ -91,15 +86,16 @@ export function visibleFixture(lamp, brightness) {
 }
 
 export function fixtureAtmosphere(lamp, brightness, daylight) {
-    const shape = shapes[lamp.visualKind ?? lamp.kind];
+    const shape = shapes[lamp.kind];
     if (!shape || brightness <= .02) return [];
     const [kind,width,height] = shape;
     const base = lamp.visualOrigin ?? lamp.world;
     const y = kind === 1 ? base[1]-height*.9 : base[1];
-    const px = kind === 4 ? 1.22 : Math.max(.47,width*2.2);
-    const py = kind === 4 ? .84 : Math.max(.50,height*1.6);
-    const alpha = (kind === 4 ? .26 : .18)*brightness;
-    const halo = [base[0],y,base[2],px,py,5,0,alpha,...lamp.color];
+    const halo = [base[0],y,base[2],Math.max(.47,width*2.2),Math.max(.50,height*1.6),
+        5,0,.18*brightness,...lamp.color];
+    if (lamp.kind === 'lantern' && lamp.panel?.length) {
+        return [halo,{panel:lamp.panel,strength:.72*brightness,color:lamp.color}];
+    }
     if (kind !== 3 || daylight <= .07 || !lamp.visualOrigin) return [halo];
     const axis = (lamp.axis ?? 0) === 0 ? 2 : 0;
     const offset = lamp.world[axis]-base[axis];
@@ -130,12 +126,21 @@ export function createFixtureRenderer() {
                     gl.vertexAttribPointer(slot,count,gl.FLOAT,false,44,offset*4);
                 }
             }
-            const used = bodies.length*66;
+            const used = bodies.reduce((length,body)=>length+(body.panel ? body.panel.length/3*11 : 66),0);
             if (vertices.length < used) vertices = new Float32Array(used*2);
             const view = ctx.modelView;
             const right = Math.hypot(view[0],view[8]) || 1;
             let index = 0;
-            for (const [x,y,z,width,height,kind,direction,strength,r,g,b] of bodies) {
+            for (const body of bodies) {
+                if (body.panel) {
+                    const {panel,strength,color:[r,g,b]} = body;
+                    for (let v=0; v<panel.length; v+=3) {
+                        vertices.set([panel[v],panel[v+1],panel[v+2],0,0,8,0,strength,r,g,b],index);
+                        index += 11;
+                    }
+                    continue;
+                }
+                const [x,y,z,width,height,kind,direction,strength,r,g,b] = body;
                 let sx = view[0]/right, sy = 0, sz = view[8]/right;
                 if (kind === 3) {
                     sx = Number(direction === 1);
@@ -194,7 +199,7 @@ export function createFixtureRenderer() {
             gl.bindVertexArray(vao);
             gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
             gl.bufferData(gl.ARRAY_BUFFER,vertices.subarray(0,used),gl.STREAM_DRAW);
-            gl.drawArrays(gl.TRIANGLES,0,bodies.length*6);
+            gl.drawArrays(gl.TRIANGLES,0,used/11);
             gl.bindVertexArray(oldVAO);
             gl.bindBuffer(gl.ARRAY_BUFFER,oldBuffer);
             gl.blendEquationSeparate(...equations);

@@ -361,7 +361,8 @@ export function createLighting() {
             };
             const accentBudget = MAX_FLASHES-lights.length;
             if (accentBudget) {
-                const accents = nearby.filter(lamp => lamp.shadows === false && distance(lamp) < lamp.radius+8)
+                const accents = nearby.filter(lamp => (lamp.shadows === false ||
+                    lamp.kind === 'lantern' && !shadowed.includes(lamp)) && distance(lamp) < lamp.radius+8)
                     .slice(0,accentBudget);
                 for (const lamp of accents) lights.push({ ...lamp, power:lamp.power*powerScale(lamp), slot:-1 });
             }

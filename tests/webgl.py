@@ -54,7 +54,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         assert samples["candleFlame"][0] > 160
         assert samples["candleOccluded"][0] < 30
         assert min(samples["windowPane"]) > 155
-        assert min(samples["ceilingCore"]) > 230
+        assert samples["lanternPanel"][0] > 180
+        assert max(samples["lanternOccluded"]) < 30
         assert samples["halo"][0] > samples["haloEdge"][0] + 15
         assert max(samples["haloOccluded"]) < 30
         assert samples["shaftCore"][2] > samples["shaftEdge"][2] + 12

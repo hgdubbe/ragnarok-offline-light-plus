@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { fixtureModels, fixtureAnchors, windowPanes, groundWindowAnchors, mapEmitterIds } from '../client/emitters.js';
 
-const marker = '/* Living Light client bridge 0.5 */';
+const marker = '/* Living Light client bridge 0.6 */';
 
 function replaceOnce(source, anchor, replacement) {
     const index = source.indexOf(anchor);
@@ -102,7 +102,7 @@ export function patchWorker(source) {
         if (kind) {
             const animated = fixture.hasAnimation?.();
             const compiled = animated ? fixture.compileAtFrame(0) : fixture.compile();
-            this._livingLightFixtures.push(...anchors(g,kind,fixture.instances.length,compiled.meshes));
+            this._livingLightFixtures.push(...anchors(g,kind,fixture.instances.length,compiled.meshes,compiled.textures));
             if (!animated) s = compiled;
         }
         if(p&&p.has(g)){const r=e[t].box;
