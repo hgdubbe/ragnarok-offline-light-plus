@@ -68,21 +68,28 @@ uniform vec4 uSources[${MAX_LIGHTS}];  // xyz: emitter position, w: radius
 uniform vec4 uEmission[${MAX_LIGHTS}]; // rgb: intensity, w: cube slot or -1
 out vec4 fragColor;
 
-float bakedVisibility(vec3 world) {
-    if (!uHasBake) return 1.0;
-    vec2 tile = world.xz * .5;
-    ivec2 cell = ivec2(floor(tile));
-    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, uMapSize))) return 1.0;
-    vec4 rect = texelFetch(uCells, cell, 0);
-    if (rect.z <= rect.x) return 1.0;
+float terrainHeight(vec2 tile, ivec2 cell) {
     vec4 h = texelFetch(uCells, cell + ivec2(uMapSize.x, 0), 0);
     vec2 f = fract(tile);
     // The GND mesh uses the diagonal from its first to its fourth corner.
-    float height = f.x >= f.y
+    return f.x >= f.y
         ? h.x + f.x * (h.y - h.x) + f.y * (h.w - h.y)
         : h.x + f.y * (h.z - h.x) + f.x * (h.w - h.z);
-    if (abs(height - world.y) > .06) return 1.0;
-    return texture(uBaked, mix(rect.xy, rect.zw, f)).a;
+}
+
+bool isTerrainSurface(vec3 world) {
+    vec2 tile = world.xz * .5;
+    ivec2 cell = ivec2(floor(tile));
+    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, uMapSize))) return false;
+    return abs(terrainHeight(tile, cell) - world.y) <= .06;
+}
+
+float bakedVisibility(vec3 world) {
+    if (!uHasBake || !isTerrainSurface(world)) return 1.0;
+    vec2 tile = world.xz * .5;
+    vec4 rect = texelFetch(uCells, ivec2(floor(tile)), 0);
+    if (rect.z <= rect.x) return 1.0;
+    return texture(uBaked, mix(rect.xy, rect.zw, fract(tile))).a;
 }
 
 float sunVisibility(vec3 world, vec3 normal) {
@@ -144,15 +151,21 @@ float contactShadow(vec3 world, vec3 normal, vec3 dx, vec3 dy) {
         vec2(.71,.71),vec2(-.71,.71),vec2(.71,-.71),vec2(-.71,-.71));
     float footprint = max(length(dx),length(dy));
     if (footprint > .3) return 0.0;
-    vec2 radius = clamp(.95/max(.001,footprint),2.0,26.0)/vec2(textureSize(uDepth,0));
+    ivec2 size = textureSize(uDepth,0);
+    float radius = clamp(.95/max(.001,footprint),2.0,26.0);
+    bool terrainReceiver = isTerrainSurface(world);
     float blocked = 0.0;
     for (int i=0;i<8;i++) {
-        vec2 uv = clamp(vUv+taps[i]*radius,vec2(0.0),vec2(1.0));
-        float depth = texture(uDepth,uv).r;
+        ivec2 pixel = clamp(ivec2(vUv*vec2(size)+taps[i]*radius),ivec2(0),size-1);
+        float depth = texelFetch(uDepth,pixel,0).r;
         if (depth >= 1.0) continue;
-        vec3 delta = worldAt(uv,depth)-world;
+        vec3 neighbor = worldAt((vec2(pixel)+.5)/vec2(size),depth);
+        vec3 delta = neighbor-world;
         float span = length(delta);
         float height = dot(normal,delta);
+        // Adjacent ground triangles can rise above the receiver's plane.
+        // Skip that self-occlusion while retaining contacts from props.
+        if (span >= 1.20 || height <= 0.0 || (terrainReceiver && isTerrainSurface(neighbor))) continue;
         blocked += smoothstep(.05,.42,height/max(.035,span))*(1.0-smoothstep(.26,1.20,span));
     }
     return clamp(blocked*.24,0.0,.55)*uContactStrength;
@@ -282,7 +295,7 @@ function depthTexture(gl, target, size) {
     return texture;
 }
 
-function bakeCells(gl, map) {
+function terrainCells(gl, map) {
     const { width, height, cellLight, cellHeights } = map;
     const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     if (!width || !height || !cellLight || !cellHeights || width * 2 > limit || height > limit) return null;
@@ -302,7 +315,7 @@ function bakeCells(gl, map) {
 }
 
 export function createLighting() {
-    let map, cells, ambientLamps, start, ceiling, ceilingCell, coveredRoom, isIndoorFloor;
+    let map, cells, keepBake, ambientLamps, start, ceiling, ceilingCell, coveredRoom, isIndoorFloor;
     let framebuffer, caster, program, quad, sunDepth, dummyDepth, cubeFallback, rawDepthSampler;
     let sun, sunSize, sunStrength, shadowSoftness, contactStrength, lights = [];
     const cubes = [];
@@ -339,7 +352,8 @@ export function createLighting() {
                 ? { ...data, fixtures: [...(data.terrainFixtures ?? []), ...(data.fixtures ?? [])] }
                 : null;
             if (!map) return;
-            cells = useBake ? bakeCells(gl, map) : null;
+            cells = terrainCells(gl, map);
+            keepBake = useBake;
             ambientLamps = mapSources(map);
             start = undefined;
             isIndoorFloor = indoorFloor(map);
@@ -356,7 +370,7 @@ export function createLighting() {
             start ??= tick;
             sunStrength = strength;
             shadowSoftness = softness;
-            contactStrength = contact;
+            contactStrength = cells ? contact : 0;
             const player = ctx.player;
             const center = player && [player[0] + .5, -player[2], player[1] + .5];
             const distance = lamp => center ? Math.hypot(lamp.world[0] - center[0], lamp.world[2] - center[2]) : Infinity;
@@ -508,7 +522,7 @@ export function createLighting() {
             if (!sunDepth) dummyDepth ??= depthTexture(gl, gl.TEXTURE_2D, 1);
             if (!cubes.length) cubeFallback ??= depthTexture(gl, gl.TEXTURE_CUBE_MAP, 1);
             const baked = ctx.lightmap && map.groundTextures?.()?.lightmap;
-            const useBake = Boolean(sun && baked && cells);
+            const useBake = Boolean(keepBake && sun && baked && cells);
 
             const u = program.uniform;
             gl.useProgram(program);

@@ -207,6 +207,21 @@ for (const contact_shadows of [0,100]) {
 }
 result.contactShadow = {off:contact[0], on:contact[1]};
 
+// Adjacent pieces of a terrain slope should not occlude each other.
+const ramp = buffer([[6,0,0],[8,-1.5,0],[6,0,12],[6,0,12],[8,-1.5,0],[8,-1.5,12]]);
+const slopeHeights = new Float32Array(map.cellHeights);
+for (let row=0; row<6; row++) slopeHeights.set([0,-1.5,0,-1.5], (row*6+3)*4);
+result.contactSlope = [false,true].map(bridge => {
+    globalThis.roLivingLightSkillBridge = bridge;
+    return [0,100].map(contact_shadows => {
+        setup({shadows:0,lamps:0,skills:0,contact_shadows},[],{cellHeights:slopeHeights});
+        frameAt(2600,false,ramp);
+        return Array.from({length:14},(_,i)=>pixel(5.3+i*.05,6)[0]);
+    });
+});
+delete globalThis.roLivingLightSkillBridge;
+
+
 setup({ shadows: 0, lamps: 0, skills: 100 });
 frameAt(3000);
 globalThis.dispatchEvent(new CustomEvent('ragnarok-living-light:skill-effect', {

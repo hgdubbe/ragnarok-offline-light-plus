@@ -116,6 +116,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=root)
         assert contact["on"]["edge"][0] + 8 < contact["off"]["edge"][0]
         assert contact["on"]["remote"] == contact["off"]["remote"]
         assert contact["on"]["onTop"] == contact["off"]["onTop"]
+        for off, on in samples["contactSlope"]:
+            assert off == on, (off, on)
         assert samples["before"] == samples["after"]
         flash = samples["flash"]
         assert flash["target"][2] > flash["target"][0] + 15
