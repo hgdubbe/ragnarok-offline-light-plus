@@ -76,7 +76,7 @@ const shapes = {
 
 export function visibleFixture(lamp, brightness) {
     const shape = shapes[lamp.kind];
-    if (!shape || lamp.nativeVisual || lamp.kind === 'lantern' || lamp.kind === 'chandelier' || !(brightness > .02)) return null;
+    if (!shape || lamp.nativeVisual || ['lamp','lantern','chandelier'].includes(lamp.kind) || !(brightness > .02)) return null;
     const [kind,width,height] = shape;
     const base = lamp.visualOrigin ?? lamp.world;
     const world = kind === 1 ? [base[0],base[1]-height*.82,base[2]] : base;
@@ -91,10 +91,12 @@ export function fixtureAtmosphere(lamp, brightness, daylight) {
     const [kind,width,height] = shape;
     const base = lamp.visualOrigin ?? lamp.world;
     const y = kind === 1 ? base[1]-height*.9 : base[1];
-    const halo = [base[0],y,base[2],Math.max(.47,width*2.2),Math.max(.50,height*1.6),
+    const spread = lamp.size ? Math.min(1.6,Math.hypot(lamp.size[0],lamp.size[2])) : 0;
+    const halo = [base[0],y,base[2],Math.max(.47,width*2.2,spread*1.55),Math.max(.50,height*1.6,spread*.8),
         5,0,.18*brightness,...lamp.color];
-    if (lamp.kind === 'lantern' && lamp.panel?.length) {
-        return [halo,{panel:lamp.panel,strength:.72*brightness,color:lamp.color}];
+    if (lamp.panel?.length) {
+        const opacity = lamp.kind === 'lantern' || lamp.masked ? .72 : .43;
+        return [halo,{panel:lamp.panel,strength:opacity*brightness,color:lamp.color}];
     }
     if (kind !== 3 || daylight <= .07 || !lamp.visualOrigin) return [halo];
     const axis = (lamp.axis ?? 0) === 0 ? 2 : 0;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fixtureModels, fixtureAnchors, mapSources, roomCeiling, roomReaches, indoorFloor, zoneLight, windowPanes, groundWindowAnchors } from '../client/emitters.js';
+import { fixtureModels, fixtureAnchors, fixturePanel, mapSources, roomCeiling, roomReaches, indoorFloor, zoneLight, windowPanes, groundWindowAnchors } from '../client/emitters.js';
 
 test('Payon candle anchors follow the mesh wick, not the RSW placement origin', () => {
     const file = '페이욘/양초.rsm';
@@ -40,6 +40,27 @@ test('Payon lanterns emit from their paper panels and replace the paired map lig
     assert.ok(lantern.color[0] > lantern.color[2]);
     assert.deepEqual(accent.world,lights[1].world);
     assert.equal(accent.kind,undefined);
+});
+
+test('a ceiling light overlay clips the original mesh to the emissive atlas region', () => {
+    const mesh = [[0,-2,0,0,0],[2,-2,0,1,0],[0,-3,1,0,1]]
+        .flatMap(([x,y,z,u,v])=>[x,y,z,0,0,0,u,v,1]);
+    const file = 'eclage/천정조명.rsm';
+    const texture = 'sample/atlas.bmp';
+    const [fixture] = fixtureAnchors(file,'chandelier',1,[{0:mesh}],[texture],s=>s,
+        {[file]:[texture,.1,.1,.3,.3]},fixturePanel);
+    assert.equal(fixture.panel.length,18);
+    assert.ok(Math.abs(fixture.world[0]-.4)<1e-6);
+    assert.ok(Math.abs(fixture.world[1]+2.2)<1e-6);
+    assert.ok(fixture.panel.filter((_,i)=>i%3===0).every(x=>x>=.19&&x<=.61));
+});
+
+test('ceiling fixtures in tall rooms reach the floor from their actual height', () => {
+    const altitude={TYPE:{WALKABLE:2,WATER:4},width:()=>10,height:()=>10,cellType:()=>2,cellHeight:()=>0};
+    const [source]=mapSources({indoors:true,altitude,fixtures:[{kind:'chandelier',world:[4,-20,4]}]});
+    assert.ok(source.radius>40 && source.radius<=46);
+    assert.ok(source.power>5);
+    assert.deepEqual(source.visualOrigin,[4,-20,4]);
 });
 
 test('a Firewall zone uses a warm sustained profile and nonluminous effects have no profile', () => {

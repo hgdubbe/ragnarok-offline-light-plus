@@ -1,5 +1,47 @@
 import { additionalFixtures } from './fixture-catalog.js';
 
+// Luminous regions in shared texture atlases, in the model's UV coordinates.
+export const fixtureSurfaces = {
+    'dicastes/벽등.rsm': ['dicastes/dic_g07.bmp', .30,.365,.47,.56],
+    'dicastes/상급등불.rsm': ['dicastes/dic_h017.bmp', .19,.10,.45,.31],
+    'eclage/나무가로등01.rsm': ['eclage/ecl_leaf01.bmp', .746,.127,.994,.224],
+    'eclage/왕궁샹들리에.rsm': ['eclage/ecl_in_light2.bmp', .635,.025,.985,.47],
+    'eclage/천정조명.rsm': ['eclage/ecl_obj003.bmp', .715,.753,.988,.805],
+    '러시아/샹들리에.rsm': ['내부소품/russia_saen copy.bmp', .19,.045,.245,.25],
+    '니플헤임/니플헤임-램프1.rsm': ['내부소품/ni_lamp_00.bmp', .01,.71,.105,.88],
+    'prontera/prt_k_light_3.rsm': ['prontera/prt_k_06.bmp', .009,.84,.05,.96],
+};
+
+export function fixturePanel(groups, textures, decode, surface, height, span) {
+    const panel = [];
+    for (const [id,mesh] of groups) {
+        if (surface && decode(textures[id] ?? '').replaceAll(String.fromCharCode(92),'/').toLowerCase() !== surface[0]) continue;
+        for (let i=0; i<mesh.length; i+=27) {
+            if (!surface) {
+                const ys = [mesh[i+1],mesh[i+10],mesh[i+19]];
+                if (Math.abs((ys[0]+ys[1]+ys[2])/3-height) > span) continue;
+                for (let j=i; j<i+27; j+=9) panel.push(mesh[j],mesh[j+1],mesh[j+2]);
+                continue;
+            }
+            let polygon = [i,i+9,i+18].map(j=>[mesh[j],mesh[j+1],mesh[j+2],mesh[j+6],mesh[j+7]]);
+            for (const [axis,edge,side] of [[3,surface[1],1],[4,surface[2],1],[3,surface[3],-1],[4,surface[4],-1]]) {
+                const clipped = [];
+                for (let j=0; j<polygon.length; j++) {
+                    const a = polygon[j], b = polygon[(j+1)%polygon.length];
+                    const da = (a[axis]-edge)*side, db=(b[axis]-edge)*side;
+                    if (da >= 0) clipped.push(a);
+                    if ((da < 0) !== (db < 0)) clipped.push(a.map((v,k)=>v+(b[k]-v)*da/(da-db)));
+                }
+                polygon=clipped;
+            }
+            for (let j=1; j+1<polygon.length; j++) {
+                for (const point of [polygon[0],polygon[j],polygon[j+1]]) panel.push(...point.slice(0,3));
+            }
+        }
+    }
+    return panel;
+}
+
 // Asset paths were checked against map placements in the installed client.
 // The worker calculates anchors from the same transformed vertices it draws.
 export const fixtureModels = Object.freeze({
@@ -58,7 +100,7 @@ export const fixtureModels = Object.freeze({
 
 // Also embedded in the worker. The RSM compiler orders groups by node then
 // instance, with nine floats per vertex. Position Y decreases upwards.
-export function fixtureAnchors(file, kind, count, meshes, textures) {
+export function fixtureAnchors(file, kind, count, meshes, textures, decode, surfaces, panelGeometry) {
     const result = [];
     for (let index = 0; index < count; index++) {
         const groups = [];
@@ -82,8 +124,8 @@ export function fixtureAnchors(file, kind, count, meshes, textures) {
                 result.push({file,kind,panel,world:min.map((value,axis)=>(value+max[axis])*.5)});
                 continue;
             }
-            for (const mesh of Object.values(meshes[group])) {
-                groups.push(mesh);
+            for (const [id,mesh] of Object.entries(meshes[group])) {
+                groups.push([id,mesh]);
                 for (let v = 1; v < mesh.length; v += 9) {
                     top = Math.min(top, mesh[v]);
                     bottom = Math.max(bottom, mesh[v]);
@@ -95,7 +137,7 @@ export function fixtureAnchors(file, kind, count, meshes, textures) {
         const height = top + (bottom - top) * ratio;
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
         let closest = Infinity;
-        for (const mesh of groups) for (let v = 0; v < mesh.length; v += 9) {
+        for (const [,mesh] of groups) for (let v = 0; v < mesh.length; v += 9) {
             const gap = Math.abs(mesh[v + 1] - height);
             if (gap > closest + .035) continue;
             if (gap < closest - .035) {
@@ -116,7 +158,23 @@ export function fixtureAnchors(file, kind, count, meshes, textures) {
                 result.push({file,kind,world:point});
             }
         } else if (kind === 'window') result.push({file,kind,world,axis});
-        else result.push({file,kind,world});
+        else if (kind === 'lamp' || kind === 'chandelier') {
+            const surface = surfaces?.[file];
+            const span = (bottom-top)*(kind === 'lamp' ? .115 : .19);
+            let panel = panelGeometry?.(groups,textures,decode,surface,height,span);
+            const masked = Boolean(surface && panel?.length);
+            if (surface && !panel?.length) panel = panelGeometry?.(groups,textures,decode,null,height,span);
+            if (panel?.length) {
+                const lo = [Infinity,Infinity,Infinity], hi = [-Infinity,-Infinity,-Infinity];
+                for (let v=0; v<panel.length; v++) {
+                    const k=v%3;
+                    lo[k]=Math.min(lo[k],panel[v]); hi[k]=Math.max(hi[k],panel[v]);
+                }
+                const center=lo.map((value,k)=>(value+hi[k])*.5);
+                const size=hi.map((value,k)=>(value-lo[k])*.5);
+                result.push({file,kind,world:center,panel,size,masked});
+            } else result.push({file,kind,world});
+        } else result.push({file,kind,world});
     }
     return result;
 }
@@ -124,6 +182,7 @@ export function fixtureAnchors(file, kind, count, meshes, textures) {
 // These atlases mix walls, bookshelves and windows. Match the pane center
 // in UV space so a bookshelf using the same texture does not become a lamp.
 export const windowPanes = Object.freeze({
+    '페이욘내부/pe_ju_01.bmp': [[.87,.24],[.12,.74]],
     '프론테라내부/prt_h_w_03.bmp': [[.13,.21],[.13,.72]],
     '프론테라내부/prt_h_w_04.bmp': [[.13,.21],[.13,.66]],
     '프론테라내부/prt_shop_wall02.bmp': [[.12,.35]],
@@ -243,12 +302,27 @@ function towardFloor(world, altitude) {
 
 export function mapSources(map) {
     const fixtures = [];
-    for (const { kind, world, axis, panel } of map.fixtures ?? []) {
+    for (const { kind, world, axis, panel, size, masked } of map.fixtures ?? []) {
         const profile = fixtureLight[kind];
         if (!profile || !world?.every(Number.isFinite) || (kind === 'window' && !map.indoors)) continue;
         let anchor = [world[0], world[1] - profile.rise, world[2]];
         if (kind === 'window' || kind === 'fireplace') anchor = towardFloor(anchor, map.altitude);
-        if (anchor) fixtures.push({ ...profile, kind, world:anchor, visualOrigin:world, axis, panel });
+        if (anchor) {
+            let radius = profile.radius, power = profile.power;
+            if (kind === 'chandelier') {
+                anchor[1] += .30;
+                let x=Math.floor(anchor[0]), z=Math.floor(anchor[2]);
+                const floor = !isFloor(map.altitude,x,z) && towardFloor(anchor,map.altitude);
+                if (floor) { x=Math.floor(floor[0]); z=Math.floor(floor[2]); }
+                if (isFloor(map.altitude,x,z)) {
+                    const drop = -map.altitude.cellHeight(x,z)-anchor[1];
+                    radius = Math.min(46,Math.max(radius,drop*1.9+6));
+                    power *= Math.min(2.15,1+Math.max(0,drop-6)*.075);
+                }
+            }
+            const clearance = size ? Math.min(1.65,Math.max(profile.clearance,Math.hypot(...size)+.12)) : profile.clearance;
+            fixtures.push({ ...profile, kind, world:anchor, visualOrigin:world, axis, panel, size, masked, radius, power, clearance });
+        }
     }
     const authored = (map.lights ?? []).flatMap(({ world, rgb, radius }) => {
         if (!world?.every(Number.isFinite) || !rgb?.every(Number.isFinite) || !(radius > 0) || !rgb.some(v => v > 0)) return [];

@@ -230,7 +230,7 @@ function bakeCells(gl, map) {
 }
 
 export function createLighting() {
-    let map, cells, ambientLamps, lampStrength, start, ceiling, ceilingCell, coveredRoom, isIndoorFloor;
+    let map, cells, ambientLamps, lampStrength, start, ceiling, ceilingCell, coveredRoom, fixtureRoom, isIndoorFloor;
     let framebuffer, caster, program, quad, sunDepth, dummyDepth, cubeFallback, rawDepthSampler;
     let sun, sunSize, sunStrength, lights = [];
     const cubes = [];
@@ -278,23 +278,30 @@ export function createLighting() {
             const player = ctx.player;
             const center = player && [player[0] + .5, -player[2], player[1] + .5];
             const distance = lamp => center ? Math.hypot(lamp.world[0] - center[0], lamp.world[2] - center[2]) : Infinity;
+            const rank = lamp => distance(lamp)-lamp.radius*.2-
+                (lamp.kind ? (map.indoors && lamp.kind !== 'window' ? 11 : 3) : 0);
             const nearby = ambientLamps
                 .filter(lamp => distance(lamp) < lamp.radius + 24)
-                .sort((a, b) => (distance(a) - a.radius * .2 - (a.kind ? 3 : 0)) -
-                    (distance(b) - b.radius * .2 - (b.kind ? 3 : 0)));
-            if (lampStrength && map.indoors && player && isIndoorFloor(Math.floor(player[0]),Math.floor(player[1]))) {
+                .sort((a,b)=>rank(a)-rank(b));
+            const inside = lampStrength && map.indoors && player && isIndoorFloor(Math.floor(player[0]),Math.floor(player[1]));
+            if (inside) {
                 const cell = Math.floor(player[0]) + ',' + Math.floor(player[1]) + ',' + (daylight > .2);
                 if (cell !== ceilingCell) {
                     ceilingCell = cell;
-                    coveredRoom = nearby.some(lamp => distance(lamp) < lamp.radius * .86 &&
-                        (lamp.kind !== 'window' || daylight > .2) && roomReaches(map.altitude, player, lamp.world));
+                    const room = nearby.filter(lamp => distance(lamp) < lamp.radius*.86 &&
+                        (lamp.kind !== 'window' || daylight > .2) && roomReaches(map.altitude,player,lamp.world));
+                    coveredRoom = room.length > 0;
+                    fixtureRoom = room.some(lamp=>lamp.kind);
                     if (!coveredRoom && (!ceiling || distance(ceiling) > 7 || !roomReaches(map.altitude, player, ceiling.world))) {
                         ceiling = roomCeiling(map.altitude,player,isIndoorFloor);
                     }
                 }
                 if (!coveredRoom && ceiling) nearby.unshift(ceiling);
             }
-            const shadowed = nearby.filter(lamp => lamp.shadows !== false).slice(0, SHADOWED_LAMPS);
+            const dimAuthored = inside && fixtureRoom;
+            const shadowed = nearby.filter(lamp => lamp.shadows !== false &&
+                (!dimAuthored || lamp.kind) && (lamp.kind !== 'window' || daylight > .07))
+                .slice(0,SHADOWED_LAMPS);
             const direction = light?.direction;
             const canShadow = strength > 0 && center && direction?.every(Number.isFinite) && direction[1] < -.05;
             if (!canShadow) sun = null;
@@ -357,12 +364,12 @@ export function createLighting() {
                 const pulse = 1+lamp.flicker*(.65*Math.sin(tick*.0037+phase)+.35*Math.sin(tick*.0079+phase));
                 const daytime = lamp.kind === 'window' ? .07+.93*daylight
                     : !map.indoors && lamp.kind === 'lamp' ? 1-.72*daylight : 1;
-                return lampStrength*pulse*daytime;
+                return lampStrength*pulse*daytime*(dimAuthored && !lamp.kind ? .24 : 1);
             };
             const accentBudget = MAX_FLASHES-lights.length;
             if (accentBudget) {
-                const accents = nearby.filter(lamp => (lamp.shadows === false ||
-                    lamp.kind === 'lantern' && !shadowed.includes(lamp)) && distance(lamp) < lamp.radius+8)
+                const accents = nearby.filter(lamp => !shadowed.includes(lamp) &&
+                    (lamp.kind || lamp.shadows === false || dimAuthored) && distance(lamp) < lamp.radius+8)
                     .slice(0,accentBudget);
                 for (const lamp of accents) lights.push({ ...lamp, power:lamp.power*powerScale(lamp), slot:-1 });
             }

@@ -169,7 +169,15 @@ export default function init(options, api) {
             }
         },
         light(original) {
-            if (!outdoors || !sky || !original?.ambient || !original?.diffuse) return null;
+            if (!original?.ambient || !original?.diffuse) return null;
+            if (!outdoors) {
+                if (!realtime || !lamps) return null;
+                return {
+                    ambient: Array.from(original.ambient,value=>value*(1-.62*lamps)),
+                    diffuse: Array.from(original.diffuse,value=>value*(1-.84*lamps)),
+                };
+            }
+            if (!sky) return null;
             const time = clockHour();
             if (realtime && (originalDirection !== original.direction || time !== lastMinute)) {
                 originalDirection = original.direction;

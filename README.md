@@ -13,8 +13,11 @@ effects. Fixtures follow the rendered mesh positions. Indoor windows, including
 verified window regions on terrain wall textures, pick up daylight. Terrain
 walls participate in local-light shadow maps. Candles and modeled fire fixtures
 have animated flame geometry. Fixtures have soft, depth-tested halos. Window panes
-brighten in daylight and cast faint shafts toward the room. Payon lanterns
-emit warm light and a halo from their paper panels. Where no nearby source
+brighten in daylight and cast faint shafts toward the room. Catalogued lamps and
+ceiling fixtures glow on the original mesh, with atlas masks for verified
+materials and a mesh-local glow for other models. Indoor fixtures take priority
+for shadow maps, and nearby map lights provide a weaker fill in fixture-lit
+rooms. Where no nearby source
 reaches the room, a warm fill light is placed above the connected walkable
 floor around the player. Outdoor terrain on cutaway interior maps is excluded. The eight closest
 relevant sources share the shadow budget.
