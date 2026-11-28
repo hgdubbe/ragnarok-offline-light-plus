@@ -12,7 +12,7 @@ New-Item -Path $OutputDirectory -ItemType Directory -Force | Out-Null
 $archive = Join-Path (Resolve-Path -LiteralPath $OutputDirectory).Path "light-plus-$version.zip"
 if (Test-Path -LiteralPath $archive) { throw "Release archive already exists: $archive" }
 
-$paths = 'mod.json','LICENSE','README.md','client','data','docs/images','tools' | ForEach-Object { Join-Path $source $_ }
+$paths = 'mod.json','LICENSE','README.md','INSTALL.md','client','data','docs/images','tools' | ForEach-Object { Join-Path $source $_ }
 $files = $paths | ForEach-Object {
     $item = Get-Item -LiteralPath $_
     if ($item.PSIsContainer) { Get-ChildItem -LiteralPath $item.FullName -File -Recurse } else { $item }
