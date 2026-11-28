@@ -1,6 +1,6 @@
 {
   "name": "living-light",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "author": "Local",
   "description": "Light+ adds real-time daylight, visible fixtures, and light from spell effects.",
   "default": "off",

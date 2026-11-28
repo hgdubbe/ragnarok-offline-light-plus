@@ -1,3 +1,5 @@
+import { graphicsTab } from './graphics-enhanced.js';
+
 const preference = 'lighting';
 const ambient = {
     indoor_day: 'Indoor day',
@@ -41,8 +43,8 @@ export function ambientFloor(settings, outdoors, hour) {
 export function lightingSettings(api, options) {
     const base = lightingOptions(options);
     const values = lightingOptions(api.preferences?.get(preference,null),base);
-    if (!api.ui?.window || !api.ui.menuButton) return values;
-    const win = api.ui.window({id:'living-light',title:'Light+',width:400,height:520});
+    const panel = graphicsTab(api,'light-plus','Light+');
+    if (!panel) return values;
     const format = (key,value) => key === 'hour'
         ? value < 0 ? 'Local time' : String(Math.floor(value)).padStart(2,'0')+':00'
         : value+'%';
@@ -54,20 +56,19 @@ export function lightingSettings(api, options) {
             <output for="light-${key}"></output>
         </div>`;
     }).join('');
-    win.body.innerHTML = `
+    panel.innerHTML = `
         <style>
-            .settings{box-sizing:border-box;height:100%;overflow:auto;padding:10px 12px 12px;background:#f4f3f0;color:#24242a;font:13px Arial,sans-serif}
-            fieldset{border:1px solid #ccc8c5;border-radius:5px;margin:0 0 9px;padding:3px 7px}
-            legend{font-weight:bold;padding:0 4px}
-            p{margin:4px 2px;color:#4b4750}
-            .row{display:grid;grid-template-columns:minmax(74px,1.2fr) minmax(46px,1fr) minmax(47px,auto);align-items:center;gap:5px;min-height:44px}
-            input[type=range]{width:100%;height:44px;margin:0;accent-color:#534590}
-            output{text-align:right;font-variant-numeric:tabular-nums}
-            button{min-height:44px;padding:0 12px;background:#fff;color:#24242a;border:1px solid #928a9c;border-radius:5px;cursor:pointer}
-            button:hover{background:#ebe7f4}
-            :focus-visible{outline:2px solid #534590;outline-offset:2px}
+            .light-plus-settings{box-sizing:border-box;padding:10px 12px 12px}
+            .light-plus-settings fieldset{border:1px solid #ccc8c5;border-radius:5px;margin:0 0 9px;padding:3px 7px}
+            .light-plus-settings legend{font-weight:bold;padding:0 4px}
+            .light-plus-settings p{margin:4px 2px;color:#4b4750}
+            .light-plus-settings .row{display:grid;grid-template-columns:minmax(74px,1.2fr) minmax(46px,1fr) minmax(47px,auto);align-items:center;gap:5px;min-height:44px}
+            .light-plus-settings input[type=range]{width:100%;height:44px;margin:0;accent-color:#534590}
+            .light-plus-settings output{text-align:right;font-variant-numeric:tabular-nums}
+            .light-plus-settings button{min-height:44px;padding:0 12px;background:#fff;color:#24242a;border:1px solid #928a9c;border-radius:5px;cursor:pointer}
+            .light-plus-settings button:hover{background:#ebe7f4}
         </style>
-        <div class="settings">
+        <div class="light-plus-settings">
             <fieldset><legend>Minimum ambient light</legend>
                 <p>0% uses the map's ambient light. Day and night blend at dawn and dusk.</p>
                 ${rows(ambient)}
@@ -76,8 +77,8 @@ export function lightingSettings(api, options) {
             <button type="button">Reset to mod settings</button>
             <p role="status"></p>
         </div>`;
-    const inputs = [...win.body.querySelectorAll('input')];
-    const status = win.body.querySelector('[role=status]');
+    const inputs = [...panel.querySelectorAll('input')];
+    const status = panel.querySelector('[role=status]');
     const showValue = input => {
         const value = values[input.name];
         input.value = value;
@@ -100,17 +101,10 @@ export function lightingSettings(api, options) {
         });
         input.addEventListener('change',save);
     }
-    win.body.querySelector('button').addEventListener('click',()=>{
+    panel.querySelector('button').addEventListener('click',()=>{
         Object.assign(values,base);
         inputs.forEach(showValue);
         save();
-    });
-    api.ui.menuButton({
-        background:'esc_living_light_a.bmp',
-        hover:'esc_living_light_b.bmp',
-        down:'esc_living_light_c.bmp',
-        title:'Light+',
-        onClick:()=>win.toggle(),
     });
     return values;
 }

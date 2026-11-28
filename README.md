@@ -1,6 +1,7 @@
 # Light+
 
-Open **Escape → Light+** to preview and save lighting changes in-game.
+Open **Escape → Graphics Enhanced → Light+** to preview and save lighting changes in-game.
+Light+ can open this menu on its own. Other enabled Graphics Enhanced mods add their own tabs.
 Indoor and outdoor ambient minimums have independent day and night values,
 and blend at dawn and dusk. At 0% the map's own ambient light supplies the
 baseline. The panel also controls the sun and moon, shadow strength and
@@ -41,6 +42,21 @@ Electrical skills draw sparks from the ground toward the caster during charge,
 then send sparks outward from the blue-white impact flash. Generic
 particle emitters with unidentified payloads and non-emissive effects such as
 smoke or water do not automatically create light.
+
+## In-game screenshots
+
+Captured in an isolated desktop profile without a CRT filter.
+
+Light+ alone in the desktop client.
+
+![Graphics Enhanced with only the Light+ tab](docs/images/graphics-enhanced-light-alone.png)
+
+Light+ and Textures+ sharing the menu and window.
+
+![Graphics Enhanced with Light+ and Textures+ tabs](docs/images/graphics-enhanced-light-first.png)
+
+[Textures+ loaded first](docs/images/graphics-enhanced-textures-first.png) ·
+[Textures+ alone after disabling Light+](docs/images/graphics-enhanced-textures-alone.png)
 
 ## Install and restore
 
