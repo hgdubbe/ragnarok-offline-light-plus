@@ -10,12 +10,24 @@ Light+ adds real-time lighting to Ragnarok Offline. Daylight changes the length 
 
 *Payon interior (`payon_in01`) at 13:00. Light from the windows reaches the floor and furniture.*
 
-## What changes in game
+## What Light+ does
+
+Light+ changes how maps and spell effects are lit. You can set a brighter minimum for dark rooms or outdoor maps at night, soften shadows, and preview a specific hour without leaving the game.
 
 - **Day and night.** The sun follows the map's authored direction at noon. Directional shadows soften with caster distance, and contact shadows help ground objects.
 - **Fixtures and windows.** Recognized lanterns, candles, chandeliers and other fixtures glow on the original mesh. Nearby lights can still affect the scene when their source leaves the screen. Indoor window shafts fade as daylight falls.
 - **Skill lighting.** Supported fire, ice, lightning, holy and arcane effects light the scene. Lightning adds inward charge sparks and outward impact sparks. Persistent effects such as Firewall, Ice Wall and Sanctuary stop lighting the scene when their server units disappear.
 - **Live controls.** Set separate indoor and outdoor brightness floors for day and night. Adjust shadow strength and softening, contact shadows, fixture lighting and glow, skill lighting, and the clock. The values save per client and server.
+
+### What each install mode includes
+
+| Standard mod ZIP | With the optional Windows 1.8.5 bridge |
+| --- | --- |
+| Real-time lighting and controls over the original map bake | Switch off the original baked ground lighting and sprite shading |
+| Map lights and fixtures exposed by the stock client | Additional fixture, window, and effect data from the native map and mesh loaders |
+| Player-centred flashes for the player's damaging skills | Skill lights positioned at casts, impact points, and supported persistent effects |
+
+The showcase scenes use the bridge. [Bridge setup and rollback](INSTALL.md#optional-full-lighting-bridge-on-windows-185)
 
 ## Install and play
 
@@ -24,10 +36,6 @@ Light+ adds real-time lighting to Ragnarok Offline. Daylight changes the length 
 3. Reopen the game and choose **Esc → Graphics Enhanced → Light+**.
 
 Light+ creates Graphics Enhanced on its own. With Textures+ or another compatible mod enabled, the same menu and window gain a tab for each mod. **Reset to mod settings** restores the values configured under **Settings → Mods**. A brightness floor of 0% uses the map's ambient light.
-
-### Stock client and optional bridge
-
-The ZIP runs on the stock client and retains the original baked lighting. Stock-client skill flashes are centred on the player for the player's damaging skills. The optional **Windows 1.8.5 bridge** enables baked-light replacement, native emitter metadata, and skill light placement at the effect. The installation guide covers backup and rollback. [Full-lighting bridge instructions](INSTALL.md#optional-full-lighting-bridge-on-windows-185)
 
 ## In-game showcase
 
