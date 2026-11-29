@@ -43,6 +43,9 @@ export function ambientFloor(settings, outdoors, hour) {
 export function lightingSettings(api, options) {
     const base = lightingOptions(options);
     const values = lightingOptions(api.preferences?.get(preference,null),base);
+    base.realtime_only = options?.realtime_only !== false;
+    const saved = api.preferences?.get(preference,null);
+    values.realtime_only = typeof saved?.realtime_only === 'boolean' ? saved.realtime_only : base.realtime_only;
     const panel = graphicsTab(api,'light-plus','Light+');
     if (!panel) return values;
     const format = (key,value) => key === 'hour'
@@ -74,10 +77,11 @@ export function lightingSettings(api, options) {
                 ${rows(ambient)}
             </fieldset>
             <fieldset><legend>Lighting effects</legend>${rows(effects)}</fieldset>
+            <p><label><input type="checkbox" id="light-realtime"> Replace the original baked lighting</label><br>Requires reopening the game. The optional lighting bridge must be installed.</p>
             <button type="button">Reset to mod settings</button>
             <p role="status"></p>
         </div>`;
-    const inputs = [...panel.querySelectorAll('input')];
+    const inputs = [...panel.querySelectorAll('input[type=range]')];
     const status = panel.querySelector('[role=status]');
     const showValue = input => {
         const value = values[input.name];
@@ -101,9 +105,13 @@ export function lightingSettings(api, options) {
         });
         input.addEventListener('change',save);
     }
+    const realtime = panel.querySelector('#light-realtime');
+    realtime.checked = values.realtime_only;
+    realtime.addEventListener('change', () => { values.realtime_only = realtime.checked; save(); });
     panel.querySelector('button').addEventListener('click',()=>{
         Object.assign(values,base);
         inputs.forEach(showValue);
+        realtime.checked = values.realtime_only;
         save();
     });
     return values;

@@ -1,5 +1,7 @@
 # Light+
 
+All effect settings are under **Esc → Graphics Enhanced**. The launcher only manages installation and enablement. Existing in-game preferences still take precedence over migrated launcher values.
+
 **Mod browser and install folder:** `eG-Light-plus`. If upgrading from `living-light`, remove that old folder from the active mods directory before installing.
 
 Light+ adds real-time lighting to Ragnarok Offline. Daylight changes the length and direction of shadows outdoors. Indoors, lanterns and candles light nearby surfaces, and windows admit daylight. Supported skills add short flashes or sustained light for the lifetime of the effect.

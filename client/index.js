@@ -1,3 +1,5 @@
+import legacyLauncher from './launcher-migration.js';
+import inGameDefaults from './ingame-defaults.js';
 import { createLighting } from './shadows.js';
 import { zoneLight } from './emitters.js';
 import { appendSparks } from './electricity.js';
@@ -59,9 +61,10 @@ export function sunlightAt(direction, hour) {
 }
 
 export default function init(options, api) {
+    options = { ...inGameDefaults, ...legacyLauncher, ...options };
     const settings = lightingSettings(api,options);
     const lighting = createLighting();
-    const realtime = options?.realtime_only !== false && Boolean(globalThis.roLivingLightSkillBridge);
+    const realtime = settings.realtime_only !== false && Boolean(globalThis.roLivingLightSkillBridge);
     let originalDirection;
     let animatedDirection;
     let lastMinute;

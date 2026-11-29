@@ -1,3 +1,4 @@
+import inGameDefaults from '../client/ingame-defaults.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -17,7 +18,7 @@ test('declared defaults match the live controls and overrides are sanitized',()=
     const manifest=JSON.parse(readFileSync(new URL('../mod.json',import.meta.url),'utf8'));
     const options=lightingOptions();
     for (const [key,value] of Object.entries(options)) {
-        assert.equal(manifest.settings.find(setting=>setting.key===key).default,value);
+        assert.equal(inGameDefaults[key],value);
     }
     const base=lightingOptions({shadows:50,outdoor_night:24});
     const result=lightingOptions({hour:27,shadows:null,shadow_softness:123,indoor_day:-15,outdoor_night:'bad',unknown:1},base);

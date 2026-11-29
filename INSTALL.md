@@ -7,7 +7,7 @@ Light+ requires Ragnarok Offline 1.8.5 or newer. It is disabled by default. Text
 1. Get `light-plus-<version>.zip` from [Forgejo Releases](https://git.miniserver.home.arpa/hen/ragnarok-offline-light-plus/releases) or build it from this checkout.
 2. Open **Settings → Mods → Install from file** and select the ZIP.
 3. Enable **eG-Light-plus**, apply the change, and reopen the game when prompted.
-4. Open **Esc → Graphics Enhanced → Light+**. **Reset to mod settings** restores the values configured in the Mods panel. Saved overrides carry over on update.
+4. Open **Esc → Graphics Enhanced → Light+**. **Reset to mod settings** restores this installation’s defaults. Saved overrides carry over on update.
 
 To disable **eG-Light-plus**, switch it off in **Settings → Mods**, apply the change, and reopen the game. Other enabled Graphics Enhanced mods keep their tabs.
 
@@ -50,7 +50,7 @@ Stock-client mode retains the original bake and uses player-centred flashes for 
    node .\tools\install-client-bridge.mjs 'C:\path\to\runtime\vendor\roBrowserLegacy\dist\Web' 'C:\backups\light-plus-before-bridge'
    ```
 
-3. Reopen the game with Light+ enabled. **Replace the original baked lighting** in the Light+ mod settings controls the baked-light replacement.
+3. Reopen the game with Light+ enabled. **Replace the original baked lighting** in the in-game Light+ tab controls the baked-light replacement.
 4. When upgrading an older bridge, pass the unmodified Windows 1.8.5 `dist\Web` directory as the third argument. An app update can replace the bridge. If the bundle is rejected, stock-client mode is still available.
 
 To remove the bridge, close the target client and restore the six files from its installer backup to the same `dist\Web` directory. These are `Online.js` and `ThreadEventHandler.js`, plus their `.br` and `.gz` variants. Restore the backup that matches the runtime version.

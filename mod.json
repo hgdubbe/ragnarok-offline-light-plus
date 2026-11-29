@@ -4,20 +4,8 @@
   "author": "Local",
   "description": "Light+ adds real-time daylight, visible fixtures, and light from spell effects.",
   "default": "off",
-  "requires": {"app": ">=1.8.5", "era": "any"},
-  "settings": [
-    {"key":"realtime_only","type":"boolean","default":true,"label":"Replace the original baked lighting"},
-    {"key":"sun_moon","type":"number","min":0,"max":100,"default":60,"label":"Sun and moon lighting (%)"},
-    {"key":"shadows","type":"number","min":0,"max":100,"default":68,"label":"Sun and moon shadows (%)"},
-    {"key":"shadow_softness","type":"number","min":0,"max":100,"default":37,"label":"Shadow softening (%)"},
-    {"key":"contact_shadows","type":"number","min":0,"max":100,"default":56,"label":"Contact shadows (%)"},
-    {"key":"fixture_glow","type":"number","min":0,"max":100,"default":70,"label":"Fixture glow (%)"},
-    {"key":"lamps","type":"number","min":0,"max":100,"default":65,"label":"Map fixtures and indoor lighting (%)"},
-    {"key":"skills","type":"number","min":0,"max":100,"default":75,"label":"Combat skill light (%)"},
-    {"key":"indoor_day","type":"number","min":0,"max":100,"default":0,"label":"Indoor day minimum ambient light (%)"},
-    {"key":"indoor_night","type":"number","min":0,"max":100,"default":0,"label":"Indoor night minimum ambient light (%)"},
-    {"key":"outdoor_day","type":"number","min":0,"max":100,"default":0,"label":"Outdoor day minimum ambient light (%)"},
-    {"key":"outdoor_night","type":"number","min":0,"max":100,"default":0,"label":"Outdoor night minimum ambient light (%)"},
-    {"key":"hour","type":"number","min":-1,"max":23,"default":-1,"label":"Lighting hour (-1 follows local time)"}
-  ]
+  "requires": {
+    "app": ">=1.8.5",
+    "era": "any"
+  }
 }
