@@ -37,6 +37,13 @@ The showcase scenes use the bridge. [Bridge setup and rollback](INSTALL.md#optio
 <a id="in-game-showcase"></a>
 ### In-game showcase
 
+![Outdoor and indoor Light+ scenes, including cool outdoor light and warm interiors.](docs/images/light-showcase.gif)
+
+Outdoor and indoor Light+ scenes, including cool outdoor light and warm interiors.
+
+*The GIF cycles through captured screenshots; it is not gameplay video.*
+
+
 The scene captures below and the Payon daylight image above use the optional bridge in the Windows 1.8.5 desktop client. All screenshots were captured in an isolated profile with CRT filtering off.
 
 ![Prontera in afternoon sunlight, with long shadows cast across the cobblestones](docs/images/prontera-afternoon.png)
