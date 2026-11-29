@@ -23,7 +23,7 @@ try {
     $zip = [System.IO.Compression.ZipFile]::Open($temporary, 'Create')
     try {
         foreach ($file in ($files | Sort-Object FullName)) {
-            $name = 'eG-Light+/' + $file.FullName.Substring($source.Length + 1).Replace('\','/')
+            $name = 'eG-Lightplus/' + $file.FullName.Substring($source.Length + 1).Replace('\','/')
             [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$file.FullName,$name,'Optimal') | Out-Null
         }
     } finally {

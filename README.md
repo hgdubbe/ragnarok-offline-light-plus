@@ -1,10 +1,10 @@
 # Light+
 
-**Mod browser and install folder:** `eG-Light+`. If upgrading from `living-light`, remove that old folder from the active mods directory before installing.
+**Mod browser and install folder:** `eG-Lightplus`. If upgrading from `living-light`, remove that old folder from the active mods directory before installing.
 
 Light+ adds real-time lighting to Ragnarok Offline. Daylight changes the length and direction of shadows outdoors. Indoors, lanterns and candles light nearby surfaces, and windows admit daylight. Supported skills add short flashes or sustained light for the lifetime of the effect.
 
-**Ragnarok Offline 1.8.5 or newer** · **Esc → Graphics Enhanced → Light+** · **Install ID `eG-Light+`**
+**Ragnarok Offline 1.8.5 or newer** · **Esc → Graphics Enhanced → Light+** · **Install ID `eG-Lightplus`**
 
 [Download the mod ZIP](https://git.miniserver.home.arpa/hen/ragnarok-offline-light-plus/releases) · [Installation and rollback](INSTALL.md) · [Contributor and agent instructions](AGENTS.md)
 
@@ -34,7 +34,7 @@ The showcase scenes use the bridge. [Bridge setup and rollback](INSTALL.md#optio
 ## Install and play
 
 1. Download `light-plus-<version>.zip` from [Forgejo Releases](https://git.miniserver.home.arpa/hen/ragnarok-offline-light-plus/releases).
-2. Choose **Settings → Mods → Install from file**, select the ZIP, enable **eG-Light+**, and apply the change.
+2. Choose **Settings → Mods → Install from file**, select the ZIP, enable **eG-Lightplus**, and apply the change.
 3. Reopen the game and choose **Esc → Graphics Enhanced → Light+**.
 
 Light+ creates Graphics Enhanced on its own. With Textures+ or another compatible mod enabled, the same menu and window gain a tab for each mod. **Reset to mod settings** restores the values configured under **Settings → Mods**. A brightness floor of 0% uses the map's ambient light.
