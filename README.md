@@ -10,10 +10,6 @@ Light+ adds real-time lighting to Ragnarok Offline. Daylight changes the length 
 
 [Download the mod ZIP](https://git.miniserver.home.arpa/hen/ragnarok-offline-light-plus/releases) · [Installation and rollback](INSTALL.md) · [Contributor and agent instructions](AGENTS.md)
 
-![Daylight shining through Payon windows, with illuminated paper lanterns and furniture shadows](docs/images/payon-daylight.png)
-
-*Payon interior (`payon_in01`) at 13:00. Light from the windows reaches the floor and furniture.*
-
 <a id="what-light-does"></a>
 ### What Light+ does
 
@@ -42,25 +38,6 @@ The showcase scenes use the bridge. [Bridge setup and rollback](INSTALL.md#optio
 Outdoor and indoor Light+ scenes, including cool outdoor light and warm interiors.
 
 *The GIF cycles through captured screenshots; it is not gameplay video.*
-
-
-The scene captures below and the Payon daylight image above use the optional bridge in the Windows 1.8.5 desktop client. All screenshots were captured in an isolated profile with CRT filtering off.
-
-![Prontera in afternoon sunlight, with long shadows cast across the cobblestones](docs/images/prontera-afternoon.png)
-
-*Prontera (`prontera`) at 15:00. The banners and nearby structures cast shadows onto the plaza.*
-
-![The same Payon room at night, with dark windows and lit hanging lanterns](docs/images/payon-lanterns-at-night.png)
-
-*Payon interior (`payon_in01`) at 22:00. The window shafts are gone and the lanterns still light the room.*
-
-[See the projected tree shadows south of Prontera at 17:00 (`prt_fild08`).](docs/images/prontera-field-late-day.png)
-
-#### Graphics Enhanced
-
-![Light+ and Textures+ tabs in one Graphics Enhanced window, with Light+ ambient controls selected](docs/images/graphics-enhanced-light-first.png)
-
-[Light+ alone](docs/images/graphics-enhanced-light-alone.png) · [Textures+ loaded first](docs/images/graphics-enhanced-textures-first.png) · [Textures+ alone after disabling Light+](docs/images/graphics-enhanced-textures-alone.png)
 
 ## Requirements
 
