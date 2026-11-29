@@ -1,5 +1,11 @@
 # Working on Light+
 
+[Module README](README.md) · [Suite modules](README.md#suite-modules)
+
+**Install ID:** `eG-Light-plus` · **Effect settings:** Esc → Graphics Enhanced → Light+
+
+**On this page:** [Choose the change point](#choose-the-change-point) · [Verify and deliver](#verify-and-deliver)
+
 Work in this mod repository. The default branch is `main` on the private [Light+ Forgejo repository](https://git.miniserver.home.arpa/hen/ragnarok-offline-light-plus). Reuse the existing `Ragnarok` Hindsight bank at `https://hindsight-api.miniserver.home.arpa`.
 
 ## Choose the change point

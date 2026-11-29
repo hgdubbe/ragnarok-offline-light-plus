@@ -1,5 +1,11 @@
 # Install Light+
 
+[Module README](README.md) · [Suite modules](README.md#suite-modules)
+
+**Install ID:** `eG-Light-plus` · **Effect settings:** Esc → Graphics Enhanced → Light+
+
+**On this page:** [Install or update from the app](#install-or-update-from-the-app) · [Install from a checkout or automate a test install](#install-from-a-checkout-or-automate-a-test-install) · [Optional full-lighting bridge on Windows 1.8.5](#optional-full-lighting-bridge-on-windows-185)
+
 Light+ requires Ragnarok Offline 1.8.5 or newer. It is disabled by default. Textures+ and other Graphics Enhanced mods are optional.
 
 ## Install or update from the app
